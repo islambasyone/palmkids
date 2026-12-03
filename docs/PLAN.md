@@ -266,3 +266,18 @@
   وعدد الأحداث 104 والسندات 0.
 - Families: لا يوجد موديول أسر مستقل في المستند الحالي (الأسرة موجودة داخل بيانات الطفل والوصاية في
   `child-custody-v1`)، فلا يوجد ما يُقسم له؛ يُعاد النظر لو أضفت شاشة أسر مستقلة.
+
+## Split tables are read-only for clients (#30, 2026-12-04)
+
+- Found while verifying slice 3: a signed-in accountant could POST straight into `pk_vouchers` and
+  `pk_children` over PostgREST because those tables carried insert/update/delete policies for the screen
+  permission. Such a row never reaches the branch document, so the app never shows it and the next save
+  deletes it, while other users with view permission read it as real data.
+- `supabase/schema-v11.sql` drops every write policy on `pk_children`, `pk_child_events`, `pk_employees`
+  and `pk_vouchers` and revokes INSERT/UPDATE/DELETE from `authenticated` and `anon`. Only the
+  security-definer split functions write them, called from `pk_after_branch_doc` or the owner-only
+  `pk_split_all`. SELECT keeps the same permission policies.
+- Verified live with a temporary accountant on فرع النخيل (deleted afterwards): POST to `pk_vouchers` and
+  `pk_children` now returns 403 `permission denied for table …`, SELECT still returns 200, and a document
+  save still mirrors into the tables (test payment voucher, type 33, appeared and disappeared with the
+  document edit).
