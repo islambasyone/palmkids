@@ -139,3 +139,13 @@
   first and only then removes the metadata. A failed removal keeps the attachment visible with a
   red notice, records `deleteFailed`/`deleteError` on the record and writes a `remove-failed` audit
   entry, so the file is never orphaned without a record and the user can retry.
+
+## Excel export (2026-12-04)
+
+- Reports (ميزان المراجعة، المركز المالي، قائمة الدخل، كشف الأستاذ، أرصدة الأطراف، حركة الخزائن،
+  التحصيلات، التحصيل الأسبوعي، بحث سندات الخزينة) and the journal list (دفتر القيود) now have a
+  «تصدير Excel» button.
+- Output is a UTF-8 CSV with a BOM (opens directly in Excel with correct Arabic), CRLF line endings,
+  a title line, the branch and period, the report metrics (فروق الميزان) and the full column set.
+- Gated by the existing `export` permission (accounts + export grant); every export writes an audit
+  entry («تصدير Excel»).
