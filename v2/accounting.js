@@ -307,7 +307,7 @@
       table(out,['المستند','النوع','الرقم','التاريخ','البيان','المبلغ','الحالة'],all.map(e=>[documentNames[e.type],String(e.typeCode||docType(e.type)||''),entryLink(ctx,e),e.date,e.memo,fmt(sums(e.lines)[0]),e.status==='void'?'ملغى':'مسجل']),'قيود '+api.branch);
     }
     form.addEventListener('submit',e=>{e.preventDefault();show();});form.addEventListener('input',show);form.addEventListener('change',show);show();
-    if(allowed(ctx,'export')) {
+    if(allowed(api,'export')) {
       const out2=btn('تصدير Excel',()=>{
         if(!checkContext(ctx,'financeReports'))return;
         const all=[...ctx.entries,...ctx.store.entries.filter(e=>e.status==='void')].filter(e=>entryReadable(ctx,e)&&(!type.value||e.type===type.value)&&(!status.value||(e.status||'posted')===status.value)&&(!q.value||[e.number,e.memo].some(v=>western(v).includes(western(q.value))))).sort(ordered).reverse();
@@ -413,7 +413,7 @@
       const display=v=>v?.nodeType?v.textContent:String(v??''),cols=r.columns;
       const filters=Object.entries(fields).filter(([k,v])=>!['from','to'].includes(k)&&v.value).map(([,v])=>v.selectedOptions?.[0]?.textContent||v.value);
       if(filters.length)paper.insertBefore(el('p',filters.join(' · ')),paper.children[2]);
-      if(allowed(ctx,'export')) actions.append(btn('تصدير Excel',()=>{
+      if(allowed(api,'export')) actions.append(btn('تصدير Excel',()=>{
         if(!checkContext(ctx,'financeReports'))return;
         exportSheet(slug+'-'+api.branch+'-'+values.to+'.csv',[titles[slug]+' · '+api.branch,(asOf?'حتى ':'من ')+(asOf?'':values.from+' إلى ')+values.to],
           r.columns,r.rows.map(row=>row.map(display)),r.metrics);
