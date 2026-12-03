@@ -279,8 +279,10 @@
             if(rec && rec.url){url=rec.url;stored=Boolean(rec.stored);}
           } catch {}
           if(!guard())return;
-          if(url){const link=make('a');link.href=url;link.download=title+'.pdf';link.rel='noopener';document.body.append(link);link.click();link.remove();}
-          else download(file,title+'.pdf');
+          let saved=null;
+          if(url){try {const res=await fetch(url);if(res.ok) saved=await res.blob();} catch {}}
+          if(!guard())return;
+          download(saved || file,title+'.pdf');
           log('تنزيل PDF',stored?'نسخة محفوظة على الخادم':'ملف محلي');
           note(ui.status,stored?'تم تجهيز ملف PDF من النسخة المحفوظة.':'تم تجهيز ملف PDF للتنزيل.');
         }
