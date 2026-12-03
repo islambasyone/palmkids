@@ -1,0 +1,273 @@
+/* PalmKids phase 2: shared storage layer.
+   Local-first cache + Supabase sync (login, per-branch documents, optimistic versions).
+   Same PalmStore API as phase 1, so the app code is unchanged. */
+(function () {
+  "use strict";
+  var CFG = window.PALMKIDS_CONFIG || {};
+  var V1KEY = "palmkids.workspace.review.v1";
+  var BR_IDS = ["nakhil", "yasmin"]; // phase 2 seed; branches come from pk_branches
+  var mem = {};
+  function pick(name) { try { var s = window[name]; s.setItem("__pk", "1"); s.removeItem("__pk"); return s; } catch (e) { return null; } }
+  var local = pick("localStorage") || pick("sessionStorage");
+  var safe = {
+    getItem: function (k) { try { return local ? local.getItem(k) : (mem[k] == null ? null : mem[k]); } catch (e) { return mem[k] == null ? null : mem[k]; } },
+    setItem: function (k, v) { try { if (local) local.setItem(k, v); else mem[k] = v; } catch (e) { mem[k] = v; } },
+    removeItem: function (k) { try { if (local) local.removeItem(k); } catch (e) {} delete mem[k]; }
+  };
+  var sb = null, uid = null, ctx = null, cacheKey = null;
+  var cache = { state: null, versions: {}, gversions: {}, dirty: {}, gdirty: {} };
+  var lastSent = {}, timer = null, busy = false, frozen = false, status = "off";
+  var chip = null, chipTimer = null;
+
+  function el(tag, attrs, html) { var e = document.createElement(tag); for (var k in attrs || {}) e.setAttribute(k, attrs[k]); if (html != null) e.innerHTML = html; return e; }
+  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+
+  /* ---------- status chip ---------- */
+  var LABELS = { saved: "تم الحفظ", saving: "جاري الحفظ…", offline: "غير متصل: محفوظ على الجهاز", conflict: "تغيّر على الخادم", update: "فيه تحديث: اضغط للتحديث", denied: "لا تملك صلاحية الحفظ" };
+  function setStatus(s) {
+    status = s;
+    if (!chip) {
+      chip = el("button", { type: "button", id: "pk-chip" });
+      chip.style.cssText = "position:fixed;left:8px;bottom:84px;z-index:2147483000;font:600 12px Cairo,system-ui,sans-serif;padding:6px 10px;border-radius:999px;border:1px solid #cfdad6;background:#fff;color:#16302f;box-shadow:0 1px 4px rgba(0,0,0,.12);opacity:.92";
+      chip.addEventListener("click", function () {
+        if (status === "update" || status === "conflict") { location.reload(); return; }
+        if (status === "offline") { scheduleSync(); }
+      });
+      document.body.appendChild(chip);
+    }
+    chip.textContent = LABELS[s] || s;
+    chip.style.background = (s === "saved" || s === "saving") ? "#fff" : "#fff4e0";
+    chip.style.display = "";
+    if (chipTimer) clearTimeout(chipTimer);
+    if (s === "saved") chipTimer = setTimeout(function () { chip.style.display = "none"; }, 2500);
+  }
+
+  /* ---------- auth screen ---------- */
+  function card(inner) {
+    var o = document.getElementById("pk-auth");
+    if (!o) {
+      o = el("div", { id: "pk-auth", dir: "rtl" });
+      o.style.cssText = "position:fixed;inset:0;z-index:2147483600;background:#f4f7f5;display:flex;align-items:center;justify-content:center;padding:16px;font-family:Cairo,system-ui,sans-serif;color:#16302f";
+      document.body.appendChild(o);
+    }
+    o.innerHTML = '<div style="width:100%;max-width:360px;background:#fff;border:1px solid #d6e1dd;border-radius:14px;padding:20px;box-shadow:0 4px 18px rgba(0,0,0,.07)">' + inner + "</div>";
+    return o;
+  }
+  var INPUT = "width:100%;box-sizing:border-box;padding:10px;margin:4px 0 12px;border:1px solid #bfd0cb;border-radius:8px;font:inherit;background:#fff";
+  var BTN = "width:100%;padding:11px;border:0;border-radius:8px;font:700 15px Cairo,system-ui,sans-serif;background:#096568;color:#fff;margin-top:4px";
+  function showLogin(msg, signup) {
+    return new Promise(function (resolve) {
+      var o = card('<h2 style="margin:0 0 4px;font-size:20px">بالم كيدز</h2><p style="margin:0 0 14px;color:#4b6663;font-size:14px">' + (signup ? "حساب جديد" : "تسجيل الدخول") + '</p>' +
+        (msg ? '<p id="pk-msg" style="background:#fff0f0;border:1px solid #f0c8c8;color:#8a1f1f;padding:8px;border-radius:8px;font-size:13px">' + esc(msg) + "</p>" : "") +
+        '<label style="font-size:13px">البريد الإلكتروني<input id="pk-em" type="email" autocomplete="email" dir="ltr" style="' + INPUT + '"></label>' +
+        '<label style="font-size:13px">كلمة المرور<input id="pk-pw" type="password" autocomplete="' + (signup ? "new-password" : "current-password") + '" dir="ltr" style="' + INPUT + '"></label>' +
+        '<button id="pk-go" style="' + BTN + '">' + (signup ? "إنشاء الحساب" : "دخول") + "</button>" +
+        '<button id="pk-sw" type="button" style="' + BTN + ';background:#e1f1ed;color:#096568">' + (signup ? "عندي حساب" : "حساب جديد") + "</button>");
+      o.querySelector("#pk-sw").addEventListener("click", function () { resolve({ switch: true, signup: !signup }); });
+      function go() {
+        var em = o.querySelector("#pk-em").value.trim(), pw = o.querySelector("#pk-pw").value;
+        if (!em || pw.length < 8) { resolve({ error: "اكتب البريد وكلمة مرور 8 حروف أو أكتر" }); return; }
+        resolve({ email: em, password: pw, signup: signup });
+      }
+      o.querySelector("#pk-go").addEventListener("click", go);
+      o.querySelector("#pk-pw").addEventListener("keydown", function (e) { if (e.key === "Enter") go(); });
+    });
+  }
+  function errText(e) {
+    var m = String((e && (e.message || e.error_description)) || e || "");
+    if (/Invalid login/i.test(m)) return "البريد أو كلمة المرور غير صحيحة";
+    if (/already registered|already been registered/i.test(m)) return "الحساب موجود، اضغط عندي حساب";
+    if (/Failed to fetch|NetworkError|network/i.test(m)) return "مفيش اتصال بالإنترنت أو الخادم محجوب";
+    if (/rate limit/i.test(m)) return "محاولات كتير، استنى شوية وجرب";
+    return "حصلت مشكلة: " + m;
+  }
+  async function authFlow() {
+    var s = await sb.auth.getSession();
+    if (s.data && s.data.session) return s.data.session.user;
+    var msg = "", signup = false;
+    for (;;) {
+      var r = await showLogin(msg, signup);
+      if (r.switch) { signup = r.signup; msg = ""; continue; }
+      if (r.error) { msg = r.error; continue; }
+      try {
+        var res = r.signup ? await sb.auth.signUp({ email: r.email, password: r.password }) : await sb.auth.signInWithPassword({ email: r.email, password: r.password });
+        if (res.error) { msg = errText(res.error); continue; }
+        if (res.data && res.data.session) return res.data.user || res.data.session.user;
+        msg = "تم إنشاء الحساب لكن لازم تسجل الدخول"; signup = false;
+      } catch (e) { msg = errText(e); }
+    }
+  }
+  function showPending() {
+    var o = card('<h2 style="margin:0 0 8px;font-size:18px">حسابك بانتظار التفعيل</h2><p style="font-size:14px;line-height:1.7">تم تسجيل دخولك، لكن لسه محدش ربط حسابك بدور وفرع. اطلب من مالك النظام يفعّل حسابك، وبعدها حدّث الصفحة.</p><button id="pk-out" style="' + BTN + '">تسجيل الخروج</button><button id="pk-rf" style="' + BTN + ';background:#e1f1ed;color:#096568">تحديث</button>');
+    o.querySelector("#pk-out").addEventListener("click", function () { sb.auth.signOut().then(function () { location.reload(); }); });
+    o.querySelector("#pk-rf").addEventListener("click", function () { location.reload(); });
+  }
+
+  /* ---------- cache ---------- */
+  function readCache() { try { var c = JSON.parse(safe.getItem(cacheKey)); if (c && c.state) cache = c; } catch (e) {} }
+  function writeCache() { try { safe.setItem(cacheKey, JSON.stringify(cache)); } catch (e) { /* quota */ } }
+
+  /* ---------- pull ---------- */
+  async function pull() {
+    var ids = ctx.branches.map(function (b) { return b.id; });
+    var d = await sb.from("pk_branch_docs").select("branch_id,doc,version").in("branch_id", ids.length ? ids : ["-"]);
+    if (d.error) throw d.error;
+    var g = await sb.from("pk_global").select("key,value,version");
+    if (g.error) throw g.error;
+    var st = cache.state || {};
+    st.data = st.data || {};
+    var conflicts = [];
+    d.data.forEach(function (r) {
+      var baseV = cache.versions[r.branch_id];
+      if (cache.dirty[r.branch_id] && baseV === r.version) return; // local edits on top of the same version: keep, will push
+      if (cache.dirty[r.branch_id] && baseV !== r.version) conflicts.push(r.branch_id);
+      st.data[r.branch_id] = r.doc; cache.versions[r.branch_id] = r.version; delete cache.dirty[r.branch_id];
+    });
+    g.data.forEach(function (r) {
+      if (cache.gdirty[r.key] && cache.gversions[r.key] === r.version) return;
+      st[r.key] = r.value; cache.gversions[r.key] = r.version; delete cache.gdirty[r.key];
+    });
+    if (!Object.keys(st.data).length && Object.keys(st).length === 1) st = null;
+    cache.state = st;
+    return { docs: d.data, glob: g.data, conflicts: conflicts };
+  }
+
+  /* ---------- push ---------- */
+  var GKEYS = ["organizationServices", "registry"];
+  function stable(o) { return JSON.stringify(o); }
+  function scheduleSync() { if (timer) clearTimeout(timer); timer = setTimeout(sync, 900); }
+  async function sync() {
+    if (busy || !sb || !ctx) return;
+    busy = true; setStatus("saving");
+    var st = cache.state || {}, denied = false, offline = false, conflict = false;
+    try {
+      for (var i = 0; i < ctx.branches.length; i++) {
+        var b = ctx.branches[i].id, doc = st.data && st.data[b];
+        if (!doc) continue;
+        var s = stable(doc);
+        if (lastSent[b] === s && !cache.dirty[b]) continue;
+        if (lastSent[b] === s) continue;
+        var r = await sb.rpc("pk_save_branch", { p_branch: b, p_doc: doc, p_expected: cache.versions[b] || 0 });
+        if (r.error) {
+          var m = String(r.error.message || "");
+          if (/conflict/.test(m)) { conflict = true; continue; }
+          if (/forbidden/.test(m)) { denied = true; lastSent[b] = s; delete cache.dirty[b]; continue; }
+          throw r.error;
+        }
+        cache.versions[b] = r.data; lastSent[b] = s; delete cache.dirty[b];
+      }
+      for (var j = 0; j < GKEYS.length; j++) {
+        var k = GKEYS[j]; if (st[k] == null) continue;
+        var gs = stable(st[k]);
+        if (lastSent["g:" + k] === gs) continue;
+        var gr = await sb.rpc("pk_save_global", { p_key: k, p_value: st[k], p_expected: cache.gversions[k] || 0 });
+        if (gr.error) {
+          var gm = String(gr.error.message || "");
+          if (/conflict/.test(gm)) { conflict = true; continue; }
+          if (/forbidden/.test(gm)) { lastSent["g:" + k] = gs; delete cache.gdirty[k]; continue; }
+          throw gr.error;
+        }
+        cache.gversions[k] = gr.data; lastSent["g:" + k] = gs; delete cache.gdirty[k];
+      }
+    } catch (e) { offline = true; }
+    writeCache(); busy = false;
+    if (conflict) { setStatus("conflict"); frozen = true; cache.dirty = {}; cache.gdirty = {}; writeCache(); return; }
+    if (offline) { setStatus("offline"); setTimeout(scheduleSync, 15000); return; }
+    setStatus(denied ? "denied" : "saved");
+  }
+  window.addEventListener("online", function () { if (sb) scheduleSync(); });
+
+  async function poll() {
+    if (!sb || !ctx || frozen) return;
+    try {
+      var d = await sb.from("pk_branch_docs").select("branch_id,version");
+      if (d.error) return;
+      var newer = d.data.some(function (r) { return (cache.versions[r.branch_id] || 0) < r.version; });
+      if (newer && !Object.keys(cache.dirty).length && !busy) setStatus("update");
+    } catch (e) {}
+  }
+
+  /* ---------- PalmStore API used by mobile-shell.js ---------- */
+  function load() { return cache.state ? JSON.stringify(cache.state) : null; }
+  function save(text) {
+    if (frozen) return "session";
+    var st; try { st = JSON.parse(text); } catch (e) { return "memory"; }
+    var prev = cache.state || {};
+    cache.state = st;
+    if (ctx) {
+      ctx.branches.forEach(function (b) { if (st.data && st.data[b.id] && stable(st.data[b.id]) !== lastSent[b.id]) cache.dirty[b.id] = true; });
+      GKEYS.forEach(function (k) { if (st[k] != null && stable(st[k]) !== lastSent["g:" + k]) cache.gdirty[k] = true; });
+    }
+    writeCache(); scheduleSync();
+    return "local";
+  }
+  function exportJson() { return JSON.stringify({ app: "palmkids", version: 2, savedAt: new Date().toISOString(), state: cache.state }, null, 1); }
+  function importJson(text) {
+    var o = JSON.parse(text);
+    if (!o || o.app !== "palmkids" || !o.state || !o.state.data) throw new Error("bad file");
+    cache.state = o.state;
+    if (ctx) { ctx.branches.forEach(function (b) { cache.dirty[b.id] = true; }); GKEYS.forEach(function (k) { cache.gdirty[k] = true; }); }
+    writeCache(); frozen = true;
+  }
+  window.PalmStore = { load: load, save: save, exportJson: exportJson, importJson: importJson, mode: function () { return "cloud"; }, restoreAndSync: function () { return sync(); } };
+
+  /* ---------- backup buttons in the existing settings dialog ---------- */
+  function ui() {
+    var host = document.querySelector("#preferences .fieldlist");
+    if (!host || document.getElementById("pk-backup")) return;
+    var box = el("div", { id: "pk-backup" }, '<p class="note">النسخة الاحتياطية: احفظ بياناتك في ملف أو استرجعها من ملف.</p><button type="button" class="btn" id="pk-export">حفظ نسخة احتياطية</button> <button type="button" class="btn" id="pk-import">استرجاع من ملف</button> <button type="button" class="btn" id="pk-logout">تسجيل الخروج</button><input type="file" id="pk-file" accept="application/json,.json" hidden>');
+    host.insertBefore(box, host.querySelector("button[data-close]"));
+    document.getElementById("pk-export").addEventListener("click", function () {
+      var blob = new Blob([exportJson()], { type: "application/json" });
+      var a = el("a"); a.href = URL.createObjectURL(blob); a.download = "palmkids-backup-" + new Date().toISOString().slice(0, 10) + ".json";
+      document.body.appendChild(a); a.click(); a.remove();
+    });
+    document.getElementById("pk-logout").addEventListener("click", function () { if (confirm("تسجيل الخروج من هذا الجهاز؟")) sb.auth.signOut().then(function () { safe.removeItem(cacheKey); location.reload(); }); });
+    var f = document.getElementById("pk-file");
+    document.getElementById("pk-import").addEventListener("click", function () { f.click(); });
+    f.addEventListener("change", function () {
+      var file = f.files && f.files[0]; if (!file) return;
+      var r = new FileReader();
+      r.onload = function () {
+        try {
+          if (!confirm("الاسترجاع بيستبدل البيانات الحالية في كل الفروع المسموحة لك. متأكد؟")) return;
+          importJson(String(r.result));
+          window.PalmStore.restoreAndSync().then(function () { location.reload(); });
+        } catch (e) { alert("الملف غير صالح. اختر ملف نسخة احتياطية من بالم كيدز."); }
+      };
+      r.readAsText(file);
+    });
+  }
+
+  /* ---------- start ---------- */
+  function loadScript(src) { return new Promise(function (res, rej) { var s = document.createElement("script"); s.src = src; s.onload = res; s.onerror = function () { rej(new Error("load " + src)); }; s.async = false; document.body.appendChild(s); }); }
+  async function start() {
+    try {
+      if (!window.supabase || !CFG.SUPABASE_URL) throw new Error("config");
+      sb = window.supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY, { auth: { storage: safe, persistSession: true, autoRefreshToken: true } });
+      var user = await authFlow(); uid = user.id; cacheKey = "palmkids.v2." + uid;
+      readCache();
+      var c = await sb.rpc("pk_my_context");
+      if (c.error) throw c.error;
+      ctx = c.data;
+      if (!ctx.member) { showPending(); return; }
+      // first sign-in on this device: carry over phase 1 data, upload it if the server is still empty
+      if (!cache.state) { try { var old = JSON.parse(safe.getItem(V1KEY)); if (old && old.data) { cache.state = old; cache.migrated = true; } } catch (e) {} }
+      var pr = await pull();
+      var empty = pr.docs.length === 0;
+      if (cache.state && cache.migrated && empty) { ctx.branches.forEach(function (b) { cache.dirty[b.id] = true; }); GKEYS.forEach(function (k) { cache.gdirty[k] = true; }); }
+      writeCache();
+    } catch (e) {
+      var o = card('<h2 style="margin:0 0 8px;font-size:18px">مشكلة في الاتصال</h2><p style="font-size:14px;line-height:1.7">' + esc(errText(e)) + '</p><button id="pk-rf" style="' + BTN + '">إعادة المحاولة</button>');
+      o.querySelector("#pk-rf").addEventListener("click", function () { location.reload(); });
+      return;
+    }
+    var o2 = document.getElementById("pk-auth"); if (o2) o2.remove();
+    await loadScript("mobile-shell.js?v=0.9.0");
+    await loadScript("searchable-select.js?v=0.9.0");
+    ui(); setStatus("saved");
+    if (Object.keys(cache.dirty).length || Object.keys(cache.gdirty).length) scheduleSync(); else { ctx.branches.forEach(function (b) { if (cache.state.data && cache.state.data[b.id]) lastSent[b.id] = stable(cache.state.data[b.id]); }); GKEYS.forEach(function (k) { if (cache.state[k] != null) lastSent["g:" + k] = stable(cache.state[k]); }); }
+    setInterval(poll, 30000);
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start); else start();
+})();
