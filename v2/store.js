@@ -122,11 +122,15 @@
     d.data.forEach(function (r) {
       var baseV = cache.versions[r.branch_id];
       if (cache.dirty[r.branch_id] && baseV === r.version) return; // local edits on top of the same version: keep, will push
-      if (cache.dirty[r.branch_id] && baseV !== r.version) conflicts.push(r.branch_id);
+      if (cache.dirty[r.branch_id] && baseV !== r.version) {
+        conflicts.push(r.branch_id);
+        cache.conflicts[r.branch_id] = { doc: st.data[r.branch_id], base: baseV || 0, at: new Date().toISOString(), name: (ctx.branches.find(function (x) { return x.id === r.branch_id; }) || {}).name || r.branch_id };
+      }
       st.data[r.branch_id] = r.doc; cache.versions[r.branch_id] = r.version; delete cache.dirty[r.branch_id];
     });
     g.data.forEach(function (r) {
       if (cache.gdirty[r.key] && cache.gversions[r.key] === r.version) return;
+      if (cache.gdirty[r.key] && cache.gversions[r.key] !== r.version) cache.gconflicts[r.key] = { value: st[r.key], base: cache.gversions[r.key] || 0, at: new Date().toISOString() };
       st[r.key] = r.value; cache.gversions[r.key] = r.version; delete cache.gdirty[r.key];
     });
     if (!Object.keys(st.data).length && Object.keys(st).length === 1) st = null;
