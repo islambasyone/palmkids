@@ -289,3 +289,13 @@
   whether they match. Drift would mean a save path bypassed the trigger (bulk copy, restore, manual SQL).
 - Live result: 20 of 20 checks pass — النخيل 10 أطفال/60 حدثاً/3 موظفين، الزهور 12/15، الياسمين 8/10،
   الندى 9/12، الواحة 6/7، والسندات 0 في كل الفروع.
+
+## Receipt PDF page size (2026-12-04)
+
+- The generated PDF used to be a full A4 sheet with the receipt in the top third and white space below. The
+  page is now cropped to the content it actually used (canvas height trimmed, MediaBox height follows), so a
+  receipt arrives as a compact slip — the live test produced 595 × 346 pts instead of 595 × 842 — while a
+  document that runs past one page keeps full pages and only the last one is trimmed.
+- Verified live: a سند قبض generated through the app downloaded as a 39 KB one-page PDF, page size 595×346,
+  and the rendered page shows the same correct RTL layout (header, number, branch, date, employee, box,
+  method, party and amount, total, amount in words) filling the slip.
