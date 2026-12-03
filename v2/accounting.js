@@ -6,6 +6,8 @@
     'cash-movement':'حركة الخزائن',collections:'تحليل التحصيلات','weekly-collections':'التحصيل الأسبوعي','party-balances':'أرصدة الأطراف','treasury-search':'بحث سندات الخزينة'};
   const kinds={asset:'الأصول',liability:'الالتزامات',equity:'حقوق الملكية',revenue:'الإيرادات',expense:'المصروفات'};
   const documentNames={journal:'قيد يومية',opening:'قيد افتتاحي',closing:'قيد إقفال',receipt:'سند قبض',payment:'سند صرف',subscription:'استحقاق اشتراك'};
+  const DOC_TYPE={receipt:32,payment:33,journal:34,opening:35,closing:36,subscription:37};
+  const docType=type=>DOC_TYPE[type]||'';
   const chartRows=[
     ['assets','1','الأصول','asset'],['liabilities','2','الالتزامات','liability'],['equity','3','حقوق الملكية','equity'],['revenues','4','الإيرادات','revenue'],['expenses','5','المصروفات','expense'],
     ['boxes','11','النقدية بالخزائن','asset','assets'],['families','12','حسابات أسر الأطفال','asset','assets'],['parties','21','حسابات جهات التعامل','liability','liabilities'],
@@ -60,14 +62,14 @@
     for(const p of data.subscriptions) {
       const amount=cents(p.total);if(amount<=0 || !Number.isSafeInteger(amount))continue;
       const account=child(p.child,childrenById.get(String(p.child)) || 'أسرة '+p.child);
-      entries.push({id:'sub:'+p.id,number:p.id,type:'subscription',date:p.date,memo:p.plan+' · '+p.service,employee:p.employee || '',
+      entries.push({id:'sub:'+p.id,number:p.id,typeCode:docType('subscription'),type:'subscription',date:p.date,memo:p.plan+' · '+p.service,employee:p.employee || '',
         sourceId:p.id,lines:[line(account,amount,0),line(p.revenueAccount || 'earned',0,amount)]});
     }
     for(const v of data.cash) {
       if(v.status==='void')continue;
       const receipt=v.flow==='receipt',amount=cents(v.amount),account=box(v.box,v.boxName);
       const lines=[line(account,receipt?amount:0,receipt?0:amount),...v.lines.map(l=>line(counter(l.account,l.accountName),receipt?0:l.cents,receipt?l.cents:0,l.note))];
-      entries.push({id:'cash:'+v.id,number:(receipt?'ق-':'ص-')+String(v.no).padStart(4,'0'),type:v.flow,date:v.date,memo:v.label || v.notes,employee:v.actor,sourceId:v.id,lines});
+      entries.push({id:'cash:'+v.id,number:String(v.no),typeCode:docType(v.flow),type:v.flow,date:v.date,memo:v.label || v.notes,employee:v.actor,sourceId:v.id,lines});
     }
     entries.sort(ordered);
     return {store,chart,index,entries};
@@ -184,7 +186,7 @@
   }
   const sums=lines=>lines.reduce((v,l)=>[v[0]+l.debit,v[1]+l.credit],[0,0]);
   const nameOf=(ctx,id)=>{const a=ctx.index.get(id);return a?a.code+' · '+a.name:id;};
-  const newNo=(store,type)=> (type==='opening'?'ف-':'ي-')+String(store.seq[type]+1).padStart(4,'0');
+  const newNo=(store,type)=> String(store.seq[type]+1);
   function commitEntry(ctx,input) {
     const {api,data,store}=ctx,type=input.type,grant=type==='opening'?'openingPost':'journalPost';
     if(!journalTypes.includes(type)||!checkContext(ctx,grant))return {error:'لا تتوفر صلاحية القيد في هذا الفرع.'};
@@ -207,7 +209,7 @@
       clean.push({...line(l.account,l.debit,l.credit,western(l.memo)),accountName:a.name,accountCode:a.code});
     }
     const [dr,cr]=sums(clean);if(dr!==cr||!Number.isSafeInteger(dr)||dr<=0)return {error:'يجب أن يتساوى إجمالي المدين والدائن قبل الحفظ.'};
-    const before=old?structuredClone(old):'',row={id:old?.id||'j'+store.next++,number:old?.number||newNo(store,type),date,type,memo,lines:clean,employee:old?.employee||api.employee,updatedBy:api.employee,revision:(old?.revision||0)+1,status:'posted',requestId:old?.requestId||input.requestId};
+    const before=old?structuredClone(old):'',row={id:old?.id||'j'+store.next++,number:old?.number||newNo(store,type),typeCode:docType(type),date,type,memo,lines:clean,employee:old?.employee||api.employee,updatedBy:api.employee,revision:(old?.revision||0)+1,status:'posted',requestId:old?.requestId||input.requestId};
     if(old)store.entries.splice(store.entries.indexOf(old),1,row);else{store.seq[type]++;store.entries.push(row);}
     api.log(old?'تعديل قيد':'تسجيل قيد',documentNames[type]+' '+row.number,before,structuredClone(row),grant,docMeta(type,row.id,row.number));return {row};
   }
@@ -261,7 +263,7 @@
   function detailScreen(ctx,id) {
     const {api,host,store}=ctx,e=ctx.entries.find(r=>r.id===id)||store.entries.find(r=>r.id===id);
     if(!e||!entryReadable(ctx,e.type)){host.append(el('p','المستند غير متاح في الفرع أو للصلاحية الحالية.'));return;}
-    const paper=section(host,'');paper.classList.add('ac-paper');paper.append(el('h2',documentNames[e.type]+' '+e.number),el('p',api.branch+' · '+e.date));
+    const paper=section(host,'');paper.classList.add('ac-paper');paper.append(el('h2',documentNames[e.type]+' · نوع '+docType(e.type)+' · رقم '+e.number),el('p',api.branch+' · '+e.date));
     rowList(paper,[['البيان',e.memo||'—'],['حرره',e.employee||'غير مسجل في الحركة السابقة'],['الحالة',e.status==='void'?'ملغى':'مسجل']]);
     const lineName=l=>l.accountName?l.accountCode+' · '+l.accountName:nameOf(ctx,l.account);
     table(paper,['الحساب','مدين','دائن','البيان'],e.lines.map(l=>[lineName(l),fmt(l.debit),fmt(l.credit),l.memo||'—']),'تفاصيل القيد');
@@ -287,7 +289,7 @@
     const type=field(form,'type','المستند',{choices:[['','كل المستندات'],...Object.entries(documentNames).filter(([t])=>entryReadable(ctx,t))]}),status=field(form,'status','الحالة',{choices:[['','كل الحالات'],['posted','مسجل'],['void','ملغى']]}),q=field(form,'query','الرقم أو البيان');
     const out=el('div');d.append(out);
     function show(){out.replaceChildren();const all=[...ctx.entries,...ctx.store.entries.filter(e=>e.status==='void')].filter(e=>entryReadable(ctx,e.type)&&(!type.value||e.type===type.value)&&(!status.value||(e.status||'posted')===status.value)&&(!q.value||[e.number,e.memo].some(v=>western(v).includes(western(q.value))))).sort(ordered).reverse();
-      table(out,['المستند','النوع','التاريخ','البيان','المبلغ','الحالة'],all.map(e=>[entryLink(ctx,e),documentNames[e.type],e.date,e.memo,fmt(sums(e.lines)[0]),e.status==='void'?'ملغى':'مسجل']),'قيود '+api.branch);
+      table(out,['المستند','النوع','الرقم','التاريخ','البيان','المبلغ','الحالة'],all.map(e=>[documentNames[e.type],String(e.typeCode||docType(e.type)||''),entryLink(ctx,e),e.date,e.memo,fmt(sums(e.lines)[0]),e.status==='void'?'ملغى':'مسجل']),'قيود '+api.branch);
     }
     form.addEventListener('submit',e=>{e.preventDefault();show();});form.addEventListener('input',show);form.addEventListener('change',show);show();
   }
@@ -441,7 +443,7 @@
     if(!result.lines.length)return {id:null,number:''};
     const [dr,cr]=sums(result.lines);if(!Number.isSafeInteger(dr)||dr!==cr)return {error:'تعذّر موازنة قيد الإقفال.'};
     store.seq.closing=(store.seq.closing||0)+1;
-    const row={id:'j'+store.next++,number:'إ-'+String(store.seq.closing).padStart(4,'0'),type:'closing',date:to,periodFrom:from,retainedAccount,requestId,memo:reason,lines:result.lines,employee:api.employee,updatedBy:api.employee,revision:1,status:'posted'};
+    const row={id:'j'+store.next++,number:String(store.seq.closing),typeCode:docType('closing'),type:'closing',date:to,periodFrom:from,retainedAccount,requestId,memo:reason,lines:result.lines,employee:api.employee,updatedBy:api.employee,revision:1,status:'posted'};
     store.entries.push(row);
     api.log('تسجيل قيد إقفال',row.number,'',structuredClone(row),'periodManage',docMeta('closing',row.id,row.number));return {id:row.id,number:row.number};
   }

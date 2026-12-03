@@ -45,7 +45,9 @@
     return totals;
   };
   const refKey = v => text(v).toLocaleLowerCase('ar');
-  const voucherNo = row => (row.flow==='receipt'?'ق':'ص')+'-'+String(row.no).padStart(4,'0');
+  const DOC_TYPE={receipt:32,payment:33};
+  const voucherNo = row => String(row.no);
+  const voucherType = row => DOC_TYPE[row.flow] || '';
   const signed = row => row.flow==='receipt'?1:-1;
   const activeRows = data => data.cash.filter(v=>v.status!=='void');
   function totalMovement(rows,box) {
@@ -286,7 +288,7 @@
   function voucherBar(ctx,flow,existing) {
     const {host,api,data}=ctx,bar=el('div',null,'header-slim fin-vhead'),left=el('div',null,'fin-doc'),nav=el('nav',null,'fin-nav');
     nav.setAttribute('aria-label','التنقل في سندات '+kind[flow]);host.append(bar);bar.append(left,nav);
-    const title=el('h1',pages[flow]);title.prepend(glyph(flow));left.append(tool('حسابات الفرع','back',()=>api.go('accounts')),title,el('b',existing?voucherNo(existing):'جديد','fin-num'));
+    const title=el('h1',pages[flow]);title.prepend(glyph(flow));left.append(tool('حسابات الفرع','back',()=>api.go('accounts')),title,el('b',existing?('نوع '+voucherType(existing)+' · رقم '+voucherNo(existing)):'جديد','fin-num'));
     const rows=data.cash.filter(v=>v.flow===flow).sort((a,b)=>a.no-b.no),i=existing?rows.findIndex(v=>v.id===existing.id):rows.length;
     function open(row) {
       const editable=can(api,saveGrant[row.flow]) && !row.legacy && row.status!=='void' && (!allocations(row.lines).size || api.can('subscriptions',false));
@@ -457,7 +459,7 @@
 
   function paper(ctx,row) {
     const sheet=el('article',null,'fin-paper');ctx.host.append(sheet);
-    sheet.append(el('h2','بالم كيدز · '+row.branch),el('h3','سند '+row.type+' '+voucherNo(row)));
+    sheet.append(el('h2','بالم كيدز · '+row.branch),el('h3','سند '+row.type+' · نوع '+voucherType(row)+' · رقم '+voucherNo(row)));
     if(row.status==='void') sheet.append(el('p','ملغى · '+row.voidDate+' · '+row.voidBy+' · '+row.voidReason,'fin-void'));
     facts(sheet,[['التاريخ',row.date],['الخزينة',row.boxName],['طريقة الدفع',row.methodName],['الموظف',row.actor],
       ...(row.reference?[['مرجع الدفع',row.reference]]:[]),...(row.manual?[['الإيصال اليدوي',row.manual]]:[]),...(row.notes?[['الملاحظات',row.notes]]:[])]);
@@ -554,7 +556,7 @@
         (!term || [voucherNo(v),v.reference,v.manual,v.notes,v.id,...v.lines.map(l=>l.accountName)].some(x=>refKey(x).includes(term)))).sort(order);
       if(!rows.length) note(results,'لا توجد سندات لهذه الاختيارات.');
       for(const v of rows) {
-        const card=el('article',null,'fin-entry'),identity='سند '+v.type+' '+voucherNo(v),amount=cash(lineAmount(v));
+        const card=el('article',null,'fin-entry'),identity='سند '+v.type+' · نوع '+voucherType(v)+' · رقم '+voucherNo(v),amount=cash(lineAmount(v));
         const title=el('h3');title.append(link(ctx,identity,'view/'+v.id));card.append(title,el('strong',amount));
         card.append(el('p',v.date+' · '+v.boxName+' · '+(v.status==='void'?'ملغى':v.methodName)));results.append(card);
       }
