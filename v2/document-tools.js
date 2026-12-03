@@ -111,11 +111,20 @@
       g.font='bold 34px '+font;g.fillText('بالم كيدز',width-margin,84);g.font='25px '+font;
     }
     let y=148;reset();
-    function save() {
-      const raw=atob(canvas.toDataURL('image/jpeg',0.91).split(',')[1]);pages.push(Uint8Array.from(raw,c=>c.charCodeAt(0)));
+    function save(used) {
+      // A receipt is short: keep only the used part of the page so the PDF is a compact slip, not an A4
+      // sheet that is mostly white. Full pages stay full when the document runs past one page.
+      const crop=Math.max(240,Math.min(height,Math.round(used)));
+      let source=canvas;
+      if (crop<height) {
+        source=make('canvas');source.width=width;source.height=crop;
+        source.getContext('2d').drawImage(canvas,0,0);
+      }
+      const raw=atob(source.toDataURL('image/jpeg',0.91).split(',')[1]);
+      pages.push({bytes:Uint8Array.from(raw,c=>c.charCodeAt(0)),h:crop});
     }
     function line(text) {
-      if (y>height-margin) {save();reset();y=148;}
+      if (y>height-margin) {save(height);reset();y=148;}
       g.fillText(text,width-margin,y);y+=44;
     }
     for (const item of lines) {
@@ -128,16 +137,16 @@
       }
       if (current) line(current);
     }
-    save();
+    save(y+margin*0.5);
     const parts=[utf('%PDF-1.4\n')],offsets=[0];let offset=parts[0].length;
     function append(bytes){parts.push(bytes);offset+=bytes.length;}
     function obj(n,...payload){offsets[n]=offset;append(utf(n+' 0 obj\n'));for(const part of payload)append(typeof part==='string'?utf(part):part);append(utf('\nendobj\n'));}
     obj(1,'<< /Type /Catalog /Pages 2 0 R >>');
     obj(2,'<< /Type /Pages /Count '+pages.length+' /Kids ['+pages.map((_,i)=>(3+i*3)+' 0 R').join(' ')+'] >>');
-    pages.forEach((bytes,i)=>{
-      const n=3+i*3,cmd='q 595 0 0 842 0 0 cm /Image0 Do Q';
-      obj(n,'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /XObject << /Image0 '+(n+1)+' 0 R >> >> /Contents '+(n+2)+' 0 R >>');
-      obj(n+1,'<< /Type /XObject /Subtype /Image /Width '+width+' /Height '+height+' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length '+bytes.length+' >>\nstream\n',bytes,'\nendstream');
+    pages.forEach((page,i)=>{
+      const n=3+i*3,pt=(842*page.h/height).toFixed(1),cmd='q 595 0 0 '+pt+' 0 0 cm /Image0 Do Q';
+      obj(n,'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 '+pt+'] /Resources << /XObject << /Image0 '+(n+1)+' 0 R >> >> /Contents '+(n+2)+' 0 R >>');
+      obj(n+1,'<< /Type /XObject /Subtype /Image /Width '+width+' /Height '+page.h+' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length '+page.bytes.length+' >>\nstream\n',page.bytes,'\nendstream');
       obj(n+2,'<< /Length '+cmd.length+' >>\nstream\n'+cmd+'\nendstream');
     });
     const xref=offset;append(utf('xref\n0 '+offsets.length+'\n0000000000 65535 f \n'+offsets.slice(1).map(n=>String(n).padStart(10,'0')+' 00000 n \n').join('')+
