@@ -367,8 +367,34 @@
   function storageRemove(paths) {
     return sb.storage.from(BUCKET).remove(paths).then(function (r) { if (r.error) throw r.error; return r.data; });
   }
+  /* ---------- stored documents (#27 phase A) ---------- */
+  var DOCBUCKET = "pk-documents";
+  async function sha256(blob) {
+    var buf = await blob.arrayBuffer();
+    if (!window.crypto || !window.crypto.subtle) return null;
+    var d = await window.crypto.subtle.digest("SHA-256", buf);
+    return Array.prototype.map.call(new Uint8Array(d), function (b) { return ("0" + b.toString(16)).slice(-2); }).join("");
+  }
+  async function documentFile(opts) {
+    var branch = String(opts.branch || ""), type = String(opts.type || "doc"), id = String(opts.id || "");
+    if (!sb || !branch || !id || !opts.blob) return null;
+    var hash = await sha256(opts.blob);
+    if (!hash) return null;
+    var path = branch + "/" + type + "/" + id + "/" + hash + ".pdf";
+    var existing = await sb.from("pk_documents").select("path").eq("branch_id", branch).eq("doc_type", type).eq("doc_id", id).eq("sha", hash).maybeSingle();
+    if (existing.data && existing.data.path) {
+      var signed = await sb.storage.from(DOCBUCKET).createSignedUrl(existing.data.path, 600, opts.name ? { download: opts.name } : undefined);
+      if (!signed.error) return { url: signed.data.signedUrl, stored: true, sha: hash };
+    }
+    var up = await sb.storage.from(DOCBUCKET).upload(path, opts.blob, { upsert: false, contentType: "application/pdf" });
+    if (up.error && !/already exists|duplicate/i.test(String(up.error.message || ""))) return null;
+    await sb.from("pk_documents").insert({ branch_id: branch, doc_type: type, doc_id: id, sha: hash, path: path, bytes: opts.blob.size, created_by: uid });
+    var s2 = await sb.storage.from(DOCBUCKET).createSignedUrl(path, 600, opts.name ? { download: opts.name } : undefined);
+    if (s2.error) return null;
+    return { url: s2.data.signedUrl, stored: false, sha: hash };
+  }
   window.PalmStore = { branches: branchesList, me: me, allows: allows, canAdmin: canAdmin, load: load, save: save, exportJson: exportJson, importJson: importJson, mode: function () { return "cloud"; }, restoreAndSync: function () { return sync(); },
-    storageUpload: storageUpload, storageSigned: storageSigned, storageRemove: storageRemove };
+    storageUpload: storageUpload, storageSigned: storageSigned, storageRemove: storageRemove, documentFile: documentFile };
 
   /* ---------- backup buttons in the existing settings dialog ---------- */
   function ui() {

@@ -270,7 +270,20 @@
       [voucher?'تحميل إيصال PDF':'تحميل '+noun+' بصيغة PDF','download',async()=>{
         if(!guard())return;
         note(ui.status,'جارٍ تجهيز الملف…');
-        try {const file=await receiptPDF(documentLines(d,api));if(!guard())return;download(file,title+'.pdf');log('تنزيل PDF','ملف محلي');note(ui.status,'تم تجهيز ملف PDF للتنزيل.');}
+        try {
+          const file=await receiptPDF(documentLines(d,api));
+          if(!guard())return;
+          let url=null,stored=false;
+          try {
+            const rec=await window.PalmStore?.documentFile?.({branch:keyOf(api),type:d.type,id:d.id,blob:file,name:title+'.pdf'});
+            if(rec && rec.url){url=rec.url;stored=Boolean(rec.stored);}
+          } catch {}
+          if(!guard())return;
+          if(url){const link=make('a');link.href=url;link.download=title+'.pdf';link.rel='noopener';document.body.append(link);link.click();link.remove();}
+          else download(file,title+'.pdf');
+          log('تنزيل PDF',stored?'نسخة محفوظة على الخادم':'ملف محلي');
+          note(ui.status,stored?'تم تجهيز ملف PDF من النسخة المحفوظة.':'تم تجهيز ملف PDF للتنزيل.');
+        }
         catch {if(guard())note(ui.status,'تعذّر تجهيز ملف PDF. حاول مرة أخرى.');}
       }],
       [preview,'preview',()=>printView(false)],
