@@ -166,3 +166,16 @@
 - Verified in the app with a temporary manager account (deleted afterwards): all five branch
   documents load together, each with its own children (counts 10/8/12/6/9) and names, no page errors.
 - All demo data is meant to be deleted before launch.
+
+## Branch data split (#22, slice 1, 2026-12-04)
+
+- `supabase/schema-v6.sql` adds `pk_children`: one row per child, keyed `(branch_id, id)`, with RLS
+  through `pk_can_action(branch, 'children', view|save|edit|delete)`.
+- `pk_children_view` adds field-level masking: `guardian` reads `—` and `birth_date` is null unless
+  the user has the `sensitive` action on the children screen.
+- `pk_split_children(branch)` fills the table from that branch's document (owner or a user allowed to
+  save the branch); `pk_split_all()` runs it for every branch. The document stays the source of truth
+  for the app in this slice; the tables are a synchronized mirror.
+- Verified live: a manager limited to النخيل reads 10 child rows and no other branch; a viewer limited
+  to الزهور reads its 12 rows with guardians masked.
+- Remaining slices: families, employees, finance, operations modules.
