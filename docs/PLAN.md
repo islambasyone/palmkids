@@ -187,3 +187,12 @@
 - في هذه الجولة، نموذج سند الصرف رفض الحفظ الفارغ برسالة توضح اختيار الحساب وإدخال مبلغ موجب بمنزلتين، دون حفظ سجل.
 - ميزان المراجعة وقائمة الدخل حمّلا البيانات التجريبية؛ فلتر «كل الحسابات» حدّث العنوان والصفوف بعد «عرض التقرير»، وفروق الميزان ظلت 0.00. لم تُعرض أزرار Excel/CSV لحساب المالك على النسخة الحية رغم وجود مسار تصدير مشروط في المصدر؛ فُتح [Issue #28](https://github.com/islambasyone/palmkids/issues/28) للتحقق من نشر الأصول أو الصلاحية الفعلية.
 - [Issue #27](https://github.com/islambasyone/palmkids/issues/27) يوثق متطلب المالك لتوليد ملفات PDF النهائية على الخادم واستخدام الملف نفسه للمعاينة والتنزيل والمشاركة.
+
+### Slice 1b — mirror stays in step
+
+- `supabase/schema-v6b.sql` adds `pk_split_children_internal` (no permission check, not executable by
+  clients), routes the public `pk_split_children` through it after its permission check, and adds an
+  `after insert or update of doc` trigger on `pk_branch_docs` so every document save re-syncs the
+  branch's children rows.
+- Verified live: a branch manager saved فرع الواحة through `pk_save_branch` with an extra test child;
+  `pk_children` immediately showed the new row count and the test child. Data restored afterwards.
