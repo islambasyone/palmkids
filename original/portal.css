@@ -1,0 +1,46 @@
+.portal-index .module-back,.portal-index .dock {display:none}
+.portal-index main {padding-bottom:1rem}
+.portal-index .branch {display:none}
+.portal-hero {isolation:isolate;overflow:hidden;position:relative;background:linear-gradient(145deg,color-mix(in srgb,var(--accent) 78%,#0b302b),#143d35 72%);color:#fff;padding:clamp(1.1rem,5vw,1.9rem);border-radius:1.15rem}
+.portal-hero::before,.portal-hero::after {content:"";position:absolute;border:1px solid #d5c38942;width:12rem;height:18rem;inset-inline-end:-7.5rem;top:-6rem;border-radius:9rem;transform:rotate(-26deg);z-index:-1}
+.portal-hero::after {inset-inline-end:-5.5rem;top:-7rem}
+.portal-hero .portal-palm {position:absolute;inset-inline-end:-2.2rem;top:.7rem;width:8rem;height:8rem;opacity:.09;z-index:-1}
+.portal-hero h1 {font-size:clamp(2rem,9vw,3.5rem);line-height:1.32;margin:.5rem 0;color:#fff;letter-spacing:0}
+.portal-hero h1 em {font-style:normal;color:#f9dba0}
+.portal-hero p {max-width:26rem;color:#e4f1e9;font-size:.94rem;line-height:1.85}
+.portal-enter {display:inline-flex;align-items:center;gap:1.1rem;justify-content:space-between;min-height:46px;text-decoration:none;padding:.45rem .95rem;margin-top:.95rem;background:#f4cb88;border-radius:.55rem;color:#24382d;font-weight:760}
+.portal-chooser {margin:1.1rem 0 .8rem}
+.portal-tabs {display:flex;flex-wrap:wrap;gap:.28rem;margin-block:.55rem}
+.portal-tabs button {background:var(--paper);border:1px solid var(--line);border-radius:.55rem;padding:.18rem .56rem;min-height:44px;font-size:.86rem}
+.portal-tabs button[aria-pressed=true] {background:var(--wash);color:var(--accent);border-color:var(--accent);font-weight:750}
+.portal-links {border-block-start:1px solid var(--line)}
+.portal-row {display:flex;align-items:center;gap:.6rem;min-height:48px;padding:.48rem .2rem;border-block-end:1px solid var(--line);text-decoration:none;color:var(--ink);font-weight:680}
+.portal-row .icon {color:var(--accent);width:1.1rem;height:1.1rem}
+.portal-row .icon:last-child {margin-inline-start:auto}
+.portal-foot {padding:.45rem .75rem;border-radius:.6rem;background:var(--wash);color:var(--ink);font-size:.86rem}
+.portal-foot summary {display:flex;align-items:center;min-height:44px;font-weight:700}
+.portal-foot summary::after {content:"+";margin-inline-start:auto;font-size:1.15rem}
+.portal-foot[open] summary::after {content:"−"}
+.portal-foot p {padding-bottom:.45rem}
+.portal-demo {margin-top:.68rem;text-align:center;font-size:.78rem;color:var(--muted)}
+.personnel-filters {display:grid;grid-template-columns:1fr 1.4fr;gap:.5rem;margin-block:1rem}
+.personnel-filters input {min-width:0;width:100%;min-height:44px;padding:.25rem .45rem;border:1px solid var(--line);border-radius:.45rem;font:inherit;background:var(--paper);color:var(--ink)}
+.personnel-filters button {grid-column:1/-1}
+.personnel-total {padding:.6rem .7rem;background:var(--wash);border-radius:.5rem;font-weight:720}
+.personnel-row div {flex:1;min-width:0}
+.personnel-row strong,.personnel-row small {display:block}
+.personnel-row small {color:var(--muted);font-weight:500}
+.personnel-row .icon:last-child {margin-inline-start:0}
+.period-list {display:grid;gap:.55rem;margin-block:.75rem}
+.period-item {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.25rem .5rem;padding:.7rem;border:1px solid var(--line);border-radius:.65rem;background:var(--paper)}
+.period-item header {display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;grid-column:1/-1}
+.period-state {font-size:.8rem;color:var(--accent);background:var(--wash);padding:.15rem .5rem;border-radius:.4rem}
+.period-item bdi,.period-item small {grid-column:1;align-self:center;overflow-wrap:anywhere}
+.period-item>.btn {grid-column:2;grid-row:2/4}
+.period-item dialog .sheet {display:grid;gap:.7rem}
+.period-item dialog input {font:inherit;min-height:44px;width:100%;min-width:0}
+.period-preview {background:var(--wash);padding:.65rem;border-radius:.5rem}
+.period-preview details {margin-top:.35rem}
+.period-preview summary,.period-entry {display:flex;align-items:center;min-height:44px}
+.period-entry {color:var(--accent);grid-column:1/-1}
+.period-item dialog select {width:100%;min-height:44px;font:inherit}
