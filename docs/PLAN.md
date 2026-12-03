@@ -196,3 +196,13 @@
   branch's children rows.
 - Verified live: a branch manager saved فرع الواحة through `pk_save_branch` with an extra test child;
   `pk_children` immediately showed the new row count and the test child. Data restored afterwards.
+
+### Slice 2 — attendance events
+
+- `supabase/schema-v7.sql` adds `pk_child_events` (one row per attendance/child event, unique per
+  branch+child+day+kind+time, indexed by branch and day) with RLS through
+  `pk_can_action(branch, 'attendance', view|save|edit|delete)`.
+- The document trigger now refreshes both split tables on every save (`pk_split_children_internal`
+  plus `pk_split_events_internal`), and `pk_split_all()` reports both counts.
+- Backfilled live: 102 event rows across the five branches (النخيل 58، الزهور 15، الندى 12، الياسمين 10، الواحة 7).
+- Verified live: a manager limited to فرع الندى read 12 events and 9 children, all from its own branch.
