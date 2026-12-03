@@ -64,8 +64,15 @@
         '<label style="font-size:13px">البريد الإلكتروني<input id="pk-em" type="email" autocomplete="email" dir="ltr" style="' + INPUT + '"></label>' +
         '<label style="font-size:13px">كلمة المرور<input id="pk-pw" type="password" autocomplete="' + (signup ? "new-password" : "current-password") + '" dir="ltr" style="' + INPUT + '"></label>' +
         '<button id="pk-go" style="' + BTN + '">' + (signup ? "إنشاء الحساب" : "دخول") + "</button>" +
-        '<button id="pk-sw" type="button" style="' + BTN + ';background:#e1f1ed;color:#096568">' + (signup ? "عندي حساب" : "حساب جديد") + "</button>");
+        '<button id="pk-sw" type="button" style="' + BTN + ';background:#e1f1ed;color:#096568">' + (signup ? "عندي حساب" : "حساب جديد") + "</button>" +
+        (signup ? "" : '<button id="pk-forgot" type="button" style="' + BTN + ';background:#fff;color:#096568;border:1px solid #bfd0cb">نسيت كلمة المرور؟</button>'));
       o.querySelector("#pk-sw").addEventListener("click", function () { resolve({ switch: true, signup: !signup }); });
+      var forgot = o.querySelector("#pk-forgot");
+      if (forgot) forgot.addEventListener("click", function () {
+        var em = o.querySelector("#pk-em").value.trim();
+        if (!em) { resolve({ error: "اكتب بريدك الأول في خانة البريد" }); return; }
+        resolve({ reset: true, email: em });
+      });
       function go() {
         var em = o.querySelector("#pk-em").value.trim(), pw = o.querySelector("#pk-pw").value;
         if (!em || pw.length < 8) { resolve({ error: "اكتب البريد وكلمة مرور 8 حروف أو أكتر" }); return; }
@@ -83,13 +90,51 @@
     if (/rate limit/i.test(m)) return "محاولات كتير، استنى شوية وجرب";
     return "حصلت مشكلة: " + m;
   }
+  function isRecoveryLink() { return /type=recovery/.test(location.hash) || /type=recovery/.test(location.search); }
+  function showSetPassword() {
+    return new Promise(function (resolve) {
+      var o = card('<h2 style="margin:0 0 4px;font-size:20px">كلمة مرور جديدة</h2><p style="margin:0 0 12px;color:#4b6663;font-size:14px">اكتب كلمة المرور الجديدة مرتين.</p>' +
+        '<label style="font-size:13px">كلمة المرور الجديدة<input id="pk-np1" type="password" autocomplete="new-password" dir="ltr" style="' + INPUT + '"></label>' +
+        '<label style="font-size:13px">تأكيد كلمة المرور<input id="pk-np2" type="password" autocomplete="new-password" dir="ltr" style="' + INPUT + '"></label>' +
+        '<p id="pk-nperr" style="color:#8a1f1f;font-size:13px;min-height:18px"></p>' +
+        '<button id="pk-npsave" style="' + BTN + '">حفظ كلمة المرور</button>');
+      o.querySelector("#pk-npsave").addEventListener("click", function () {
+        var a = o.querySelector("#pk-np1").value, b = o.querySelector("#pk-np2").value, e = o.querySelector("#pk-nperr");
+        if (a.length < 8) { e.textContent = "كلمة المرور 8 حروف أو أكتر"; return; }
+        if (a !== b) { e.textContent = "الكلمتين مش متطابقتين"; return; }
+        e.textContent = ""; resolve(a);
+      });
+    });
+  }
+  async function changePassword() {
+    for (;;) {
+      var pw = await showSetPassword();
+      var r = await sb.auth.updateUser({ password: pw });
+      if (!r.error) {
+        try { history.replaceState(null, "", location.pathname + location.search.replace(/[?&]type=recovery/g, "")); } catch (e) {}
+        var o = document.getElementById("pk-auth"); if (o) o.remove();
+        return true;
+      }
+      alert(errText(r.error));
+    }
+  }
   async function authFlow() {
     var s = await sb.auth.getSession();
-    if (s.data && s.data.session) return s.data.session.user;
+    if (s.data && s.data.session) {
+      if (isRecoveryLink()) await changePassword();
+      return s.data.session.user;
+    }
     var msg = "", signup = false;
     for (;;) {
       var r = await showLogin(msg, signup);
       if (r.switch) { signup = r.signup; msg = ""; continue; }
+      if (r.reset) {
+        try {
+          var rr = await sb.auth.resetPasswordForEmail(r.email, { redirectTo: location.origin + location.pathname });
+          msg = rr.error ? errText(rr.error) : "لو البريد مسجل عندنا، هيوصلك رابط لإعادة التعيين. افتحه من نفس الجهاز وغير كلمة المرور.";
+        } catch (e) { msg = errText(e); }
+        continue;
+      }
       if (r.error) { msg = r.error; continue; }
       try {
         var res = r.signup ? await sb.auth.signUp({ email: r.email, password: r.password }) : await sb.auth.signInWithPassword({ email: r.email, password: r.password });
