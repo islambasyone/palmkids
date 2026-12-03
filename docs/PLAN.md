@@ -149,3 +149,8 @@
   a title line, the branch and period, the report metrics (فروق الميزان) and the full column set.
 - Gated by the existing `export` permission (accounts + export grant); every export writes an audit
   entry («تصدير Excel»).
+
+
+## مرجع التنفيذ الشامل
+
+خريطة الميزات ومعايير تصميم الهاتف وتوليد PDF ومعايير قبول كل شاشة موثقة في [`docs/PRODUCT_FEATURE_BASELINE.md`](PRODUCT_FEATURE_BASELINE.md). تُستخدم كمرجع للأيجنت في مراجعة كل وحدة، وتُحوّل العيوب المؤكدة إلى Issues مع أدلة اختبار اصطناعية.
