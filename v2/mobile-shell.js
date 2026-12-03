@@ -12,13 +12,10 @@
     return day.toISOString().slice(0,10);
   }
   const profiles = {supervisor:"مريم علي", reception:"هدى سالم", specialist:"آية محمود"};
-  const profileJobs = {supervisor:"مشرفة فنية",reception:"استقبال",specialist:"أخصائية جلسات"};
-  const profileEmployeeFiles = {supervisor:{branch:"nakhil",id:"E101"},reception:{branch:"nakhil",id:"E102"},specialist:{branch:"nakhil",id:"E103"}};
-  const branches = {nakhil:"فرع النخيل", yasmin:"فرع الياسمين"};
-  const sampleRegistry = {
-    nakhil:{database:"Demo_Nakhil", reception:true, available:true},
-    yasmin:{database:"Demo_Yasmin", reception:false, available:true}
-  };
+  const profileJobs = {get supervisor(){return window.PalmStore.me().role;},reception:"استقبال",specialist:"أخصائية جلسات"};
+  const profileEmployeeFiles = {supervisor:{get branch(){return Object.keys(branches)[0];},id:"E101"},reception:{get branch(){return Object.keys(branches)[0];},id:"E102"},specialist:{get branch(){return Object.keys(branches)[0];},id:"E103"}};
+  const branches = Object.fromEntries(window.PalmStore.branches().map(b=>[b.id,b.name]));
+  const sampleRegistry = Object.fromEntries(Object.keys(branches).map((id,i)=>[id,{database:"Demo_"+id, reception:i%2===0, available:true}]));
   const catalogs = {
     subscriptionTypes:["باقة جلسات","رعاية شهرية"], eventTypes:["متابعة رعاية","تواصل مع الأسرة","ملاحظة مشرف"],
     supportTypes:["دعم المركز","دعم الأيتام"], assessments:["تقييم أولي","اختبار مهارات","خطة فردية","متابعة سلوكية (ABA)"],
@@ -100,7 +97,10 @@
   }
   let state;
   try {state = Object.assign(initial(), JSON.parse(window.PalmStore.load()) || {});
-  for (const id of Object.keys(branches)) if (!state.data[id]) state.data[id] = newBranch(id);} catch {state = initial();}
+  for (const id of Object.keys(branches)) if (!state.data[id]) state.data[id] = newBranch(id);
+  state.registry ??= structuredClone(sampleRegistry);
+  for (const id of Object.keys(branches)) state.registry[id] ??= structuredClone(sampleRegistry[id]);
+  for (const id of Object.keys(state.data)) if (!Object.hasOwn(branches,id)) delete state.data[id];} catch {state = initial();}
   state.registry ??= structuredClone(sampleRegistry);
   for (const data of Object.values(state.data)) {
     data.catalogs={...structuredClone(catalogs),...data.catalogs};
@@ -116,7 +116,7 @@
     return team?.branches.find(branch=>branch.name===branches[file.branch])?.employees.find(person=>person.id===file.id);
   }
   const employeeName = profile => employeeRecord(profile)?.name || profiles[profile];
-  const staff = () => employeeName(state.profile);
+  const staff = () => window.PalmStore.me().name;
   function linkedStaff(permissionKey) {
     if (!can(permissionKey,false)) return [];
     return Object.entries(profileEmployeeFiles).flatMap(([profile,file])=>{
@@ -181,7 +181,19 @@
   }
   const permission = key => ({departure:"export",child:"attendance",records:"attendance"})[key] || key;
   const financeRoutes={"accounts/receipt":"voucherReceipt","accounts/payment":"voucherPayment","accounts/ledger":"financeReports","accounts/dues":"financeReports","accounts/reports":"financeReports","accounts/config":"financeSettings"};
-  function can(key,fallback=true) {
+  const SCREEN_SET = new Set(directory.flatMap(([,items])=>items.map(([route])=>route)).filter(route=>route!=="index"));
+  const ACTION_MAP = {childCustody:["attendance","assign"],editChild:["children","edit"],end:["children","edit"],export:["reports","export"],staffManage:["staff","edit"],staffReview:["staff","review"],staffPayroll:["staff/payroll","view"],
+    voucherReceipt:["accounts/receipt","save"],voucherPayment:["accounts/payment","save"],voucherCancel:["accounts/receipt","cancel"],voucherPrint:["accounts/receipt","print"],financeReports:["accounts/reports","view"],financeSettings:["accounts/config","edit"],
+    chartManage:["accounting/chart","edit"],journalPost:["accounting/journal","approve"],openingPost:["accounting/opening","approve"],periodManage:["periods","lock"],servicePricing:["services","edit"],
+    attachmentView:["attachments","view"],attachmentAdd:["attachments","attach"],attachmentDownload:["attachments","export"],attachmentDelete:["attachments","delete"],contactView:["contacts","view"],contactEdit:["contacts","edit"],telegramSettings:["telegram","edit"]};
+  const act = (screen,action) => window.PalmStore.allows(state.branch,screen,action);
+  function dbAllows(key) {
+    if (Object.hasOwn(ACTION_MAP,key)) return act(...ACTION_MAP[key]);
+    if (SCREEN_SET.has(key)) return act(key,"view");
+    return true;
+  }
+  function can(key,fallback=true) { return canBase(key,fallback) && dbAllows(key); }
+  function canBase(key,fallback=true) {
     const grants = current().permissions[state.profile];
     if (key==="childCustody") return Boolean(grants.attendance && grants.childCustody);
     if (key==="periods") return grants.accounts && grants.periodManage;
@@ -317,7 +329,7 @@
   function applyMove(kind,id,details) {
     const child=current().children.find(item=>item.id===id);
     const rule=kinds[kind];
-    if (!can("attendance") || !child || !rule || child.group!==rule.group || child.state!==rule.from || (kind==="end" && !can("end"))) return false;
+    if (!can("attendance") || !act("attendance","save") || !child || !rule || child.group!==rule.group || child.state!==rule.from || (kind==="end" && !can("end"))) return false;
     if (!validStamp(details.date,details.time) || current().events.some(item=>item.childId===id &&
       (Object.hasOwn(kinds,item.kind) || item.kind==="admission" || item.custodyAction==="claim" || item.custodyAction==="accept") && item.date+item.time>details.date+details.time)) return false;
     if (pickupKinds.has(kind)) {
@@ -332,7 +344,7 @@
     return true;
   }
   function addChild(name,group,details) {
-    if (!can("attendance") || !can("editChild") || !clean(name) || !clean(details.guardian) || !["day","resident"].includes(group) ||
+    if (!can("attendance") || !can("editChild") || !act("children","save") || !clean(name) || !clean(details.guardian) || !["day","resident"].includes(group) ||
         !validStamp(details.date,details.time) || !validBirth(details.birthDate,details.date)) return false;
     const data=current();
     const child={id:(state.branch==="nakhil"?"c":"y")+data.nextId++,name:clean(name),group,state:group==="resident"?"in":"out",
@@ -344,7 +356,7 @@
   }
   function updateChild(id,values) {
     const child=current().children.find(item=>item.id===id);
-    if (!can("editChild") || !child || !clean(values.name) || !clean(values.guardian) || !validBirth(values.birthDate,child.admissionDate)) return false;
+    if (!can("editChild") || !act("children","edit") || !child || !clean(values.name) || !clean(values.guardian) || !validBirth(values.birthDate,child.admissionDate)) return false;
     const before=structuredClone(child);
     Object.assign(child,{name:clean(values.name),guardian:clean(values.guardian),birthDate:values.birthDate || ""});
     event(child,"profile","تحديث بيانات ملف الطفل",{date:today,time:currentTime()});
@@ -352,7 +364,7 @@
     return true;
   }
   const api = {
-    today,kinds,icon,go,log,session,can,currentTime,applyMove,addChild,updateChild,childCustody,changeChildCustody,refresh:render,settings:()=>byId("preferences").showModal(),
+    today,kinds,icon,go,log,session,can,act,currentTime,applyMove,addChild,updateChild,childCustody,changeChildCustody,refresh:render,settings:()=>byId("preferences").showModal(),
     canManageServices,saveOrganizationService,
     organizationServices(){
       if (!["services","appointments","subscriptions"].some(key=>can(key,false))) return [];
@@ -485,7 +497,7 @@
       return row;
     }
     const requests=window.PalmOperations?.pendingHandovers?.(api) || [];
-    if (can("attendance",false) && can("childCustody",false) && api.employeeFileId && api.custodyStaff().some(person=>person.id===api.employeeFileId)) {
+    if (can("attendance",false) && can("childCustody",false) && act("attendance","assign") && api.employeeFileId && api.custodyStaff().some(person=>person.id===api.employeeFileId)) {
       for (const child of current().children) {
         const pending=child.state==="in" ? storedCustody(child.id).pending : null;
         if (pending?.toId===api.employeeFileId) host.append(action({path:"child/"+encodeURIComponent(child.id)+"/custody",
@@ -499,7 +511,7 @@
       for (const task of tasks) host.append(action({path:"supervision",title:task.title,
         meta:task.date===today?"مهمة إشراف لهذا اليوم":"مهمة إشراف مستحقة · "+task.date},"audit"));
     }
-    if (can("attendance")) {
+    if (can("attendance") && act("attendance","save")) {
       const away=current().children.filter(child=>child.group==="resident" && child.state==="leave");
       let group=host;
       if (away.length>1) {
@@ -519,8 +531,8 @@
   function dashboard() {
     const workDate=byId("workDate"); workDate.dateTime=today; workDate.textContent=formatDay(today);
     byId("dayGreeting").textContent=staff()+" · "+branches[state.branch];
-    byId("scheduleAction").hidden=!can("appointments");
-    byId("attendanceAction").hidden=!can("attendance");
+    byId("scheduleAction").hidden=!can("appointments") || !act("appointments","save");
+    byId("attendanceAction").hidden=!can("attendance") || !act("attendance","save");
     const showRoster=can("attendance");
     byId("presencePanel").hidden=!showRoster;
     const present=showRoster?current().children.filter(child=>child.state==="in"):[];
@@ -857,6 +869,8 @@
     if (trigger.dataset.focus) byId(trigger.dataset.focus).focus();
   };
   for (const el of document.querySelectorAll("[data-close]")) el.onclick=()=>el.closest("dialog").close();
+  byId("profile").closest("label").hidden = true;
+  {const pb=byId("previewBranch"); pb.replaceChildren(...Object.entries(branches).map(([id,name])=>new Option(name,id)));}
   byId("profile").onchange = e => {
     state.profile=e.target.value;
     if (!allowedBranch(state.branch)) state.branch=Object.keys(branches).find(id=>allowedBranch(id));

@@ -600,7 +600,8 @@
     const controls = element("div", undefined, "pc-actions");
     const formArea = element("div");
     const actionIcons = {arrival:"arrive", dayEnd:"exit", leave:"history", back:"arrive", end:"exit"};
-    for (const [key] of eligible(child, api)) {
+    const canMove = api.can("attendance") && api.act("attendance","save");
+    for (const [key] of (canMove ? eligible(child, api) : [])) {
       const action = button(moveLabels[key][0], () => {
         controls.hidden = true;
         movement(child, key, formArea, api, redraw, () => {

@@ -15,7 +15,7 @@
     removeItem: function (k) { try { if (local) local.removeItem(k); } catch (e) {} delete mem[k]; }
   };
   var sb = null, uid = null, ctx = null, cacheKey = null;
-  var cache = { state: null, versions: {}, gversions: {}, dirty: {}, gdirty: {} };
+  var cache = { state: null, versions: {}, gversions: {}, dirty: {}, gdirty: {}, grants: {}, ctx: null };
   var lastSent = {}, timer = null, busy = false, frozen = false, status = "off";
   var chip = null, chipTimer = null;
 
@@ -37,6 +37,7 @@
     }
     chip.textContent = LABELS[s] || s;
     chip.style.background = (s === "saved" || s === "saving") ? "#fff" : "#fff4e0";
+    chip.style.pointerEvents = (s === "saved" || s === "saving") ? "none" : "auto";
     chip.style.display = "";
     if (chipTimer) clearTimeout(chipTimer);
     if (s === "saved") chipTimer = setTimeout(function () { chip.style.display = "none"; }, 2500);
@@ -209,13 +210,29 @@
     if (ctx) { ctx.branches.forEach(function (b) { cache.dirty[b.id] = true; }); GKEYS.forEach(function (k) { cache.gdirty[k] = true; }); }
     writeCache(); frozen = true;
   }
-  window.PalmStore = { load: load, save: save, exportJson: exportJson, importJson: importJson, mode: function () { return "cloud"; }, restoreAndSync: function () { return sync(); } };
+  function branchesList() { return ctx && ctx.branches && ctx.branches.length ? ctx.branches : [{ id: "nakhil", name: "فرع النخيل" }, { id: "yasmin", name: "فرع الياسمين" }]; }
+  function me() {
+    var email = (ctx && ctx.email) || "";
+    return { name: email ? email.split("@")[0] : "مستخدم", email: email, role: (ctx && ctx.roles && ctx.roles.length ? ctx.roles.join("، ") : "موظف"), owner: !!(ctx && ctx.owner) };
+  }
+  function allows(branch, screen, action) {
+    if (!ctx) return true;
+    if (ctx.owner) return true;
+    var g = cache.grants && cache.grants[branch]; var a = g && g[screen];
+    return !!(a && a.indexOf(action) >= 0);
+  }
+  function canAdmin() {
+    if (ctx && ctx.owner) return true;
+    var g = cache.grants || {};
+    return Object.keys(g).some(function (b) { return g[b].security && g[b].security.indexOf("view") >= 0; });
+  }
+  window.PalmStore = { branches: branchesList, me: me, allows: allows, canAdmin: canAdmin, load: load, save: save, exportJson: exportJson, importJson: importJson, mode: function () { return "cloud"; }, restoreAndSync: function () { return sync(); } };
 
   /* ---------- backup buttons in the existing settings dialog ---------- */
   function ui() {
     var host = document.querySelector("#preferences .fieldlist");
     if (!host || document.getElementById("pk-backup")) return;
-    var box = el("div", { id: "pk-backup" }, '<p class="note">النسخة الاحتياطية: احفظ بياناتك في ملف أو استرجعها من ملف.</p><button type="button" class="btn" id="pk-export">حفظ نسخة احتياطية</button> <button type="button" class="btn" id="pk-import">استرجاع من ملف</button> <button type="button" class="btn" id="pk-logout">تسجيل الخروج</button><input type="file" id="pk-file" accept="application/json,.json" hidden>');
+    var box = el("div", { id: "pk-backup" }, '<p class="note">النسخة الاحتياطية: احفظ بياناتك في ملف أو استرجعها من ملف.</p><button type="button" class="btn" id="pk-export">حفظ نسخة احتياطية</button> <button type="button" class="btn" id="pk-import">استرجاع من ملف</button> <button type="button" class="btn" id="pk-adminbtn" hidden>إدارة الصلاحيات</button> <button type="button" class="btn" id="pk-logout">تسجيل الخروج</button><input type="file" id="pk-file" accept="application/json,.json" hidden>');
     host.insertBefore(box, host.querySelector("button[data-close]"));
     document.getElementById("pk-export").addEventListener("click", function () {
       var blob = new Blob([exportJson()], { type: "application/json" });
@@ -223,6 +240,8 @@
       document.body.appendChild(a); a.click(); a.remove();
     });
     document.getElementById("pk-logout").addEventListener("click", function () { if (confirm("تسجيل الخروج من هذا الجهاز؟")) sb.auth.signOut().then(function () { safe.removeItem(cacheKey); location.reload(); }); });
+    var ab = document.getElementById("pk-adminbtn");
+    if (canAdmin()) { ab.hidden = false; ab.addEventListener("click", openAdmin); }
     var f = document.getElementById("pk-file");
     document.getElementById("pk-import").addEventListener("click", function () { f.click(); });
     f.addEventListener("change", function () {
@@ -239,6 +258,19 @@
     });
   }
 
+  var adminLoaded = false;
+  async function openAdmin() {
+    var d = document.getElementById("preferences"); if (d && d.open) d.close();
+    if (!adminLoaded) { await loadScript("admin.js?v=0.9.1"); adminLoaded = true; }
+    window.PalmAdmin.open(sb);
+  }
+  function securityRoute() {
+    if (!/^#security(\/|$)/.test(location.hash)) return false;
+    history.replaceState(null, "", "#areas");
+    if (canAdmin()) openAdmin(); else window.dispatchEvent(new HashChangeEvent("hashchange"));
+    return true;
+  }
+  window.addEventListener("hashchange", securityRoute);
   /* ---------- start ---------- */
   function loadScript(src) { return new Promise(function (res, rej) { var s = document.createElement("script"); s.src = src; s.onload = res; s.onerror = function () { rej(new Error("load " + src)); }; s.async = false; document.body.appendChild(s); }); }
   async function start() {
@@ -250,6 +282,8 @@
       var c = await sb.rpc("pk_my_context");
       if (c.error) throw c.error;
       ctx = c.data;
+      try { var gr = await sb.rpc("pk_user_grants"); if (!gr.error) { cache.grants = gr.data || {}; } } catch (e) { /* offline: use cached grants */ }
+      cache.ctx = ctx;
       if (!ctx.member) { showPending(); return; }
       // first sign-in on this device: carry over phase 1 data, upload it if the server is still empty
       if (!cache.state) { try { var old = JSON.parse(safe.getItem(V1KEY)); if (old && old.data) { cache.state = old; cache.migrated = true; } } catch (e) {} }
@@ -265,7 +299,7 @@
     var o2 = document.getElementById("pk-auth"); if (o2) o2.remove();
     await loadScript("mobile-shell.js?v=0.9.0");
     await loadScript("searchable-select.js?v=0.9.0");
-    ui(); setStatus("saved");
+    ui(); setStatus("saved"); securityRoute();
     if (Object.keys(cache.dirty).length || Object.keys(cache.gdirty).length) scheduleSync(); else { ctx.branches.forEach(function (b) { if (cache.state.data && cache.state.data[b.id]) lastSent[b.id] = stable(cache.state.data[b.id]); }); GKEYS.forEach(function (k) { if (cache.state[k] != null) lastSent["g:" + k] = stable(cache.state[k]); }); }
     setInterval(poll, 30000);
   }
