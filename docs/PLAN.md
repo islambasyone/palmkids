@@ -229,3 +229,22 @@
   حساسة ومالية كاملة؛ مطلع = عرض وطباعة فقط؛ إشراف = عرض وطباعة ومراجعة. كل الأدوار قرأت صفوف فرعها فقط.
 
 - **تصحيح متابعة #28 (2026-12-04):** أُعيد فحص النسخة الحية بعد اكتمال النشر. زر «تصدير Excel» ظاهر في ميزان المراجعة وقائمة الدخل، وبدأ تنزيل ملف لكل تقرير؛ أُعيد اختبار فلتر كل الحسابات قبل ذلك وتحدّثت النتائج. كان البلاغ الأولي سببه معاينة بناء أقدم قبل وصول نشر GitHub Pages، وأُغلق بعد تحديث البناء والتحقق. لا يُعد هذا العيب قائمًا حاليًا.
+
+## Stored document files (#27 phase A, 2026-12-04)
+
+- `supabase/schema-v9.sql` adds the private bucket `pk-documents` (8 MB limit, PDF only) and the table
+  `pk_documents(branch_id, doc_type, doc_id, sha, path, bytes, created_by, created_at)` keyed by the file's
+  own SHA-256, so one version is stored once and identical output is never stored twice.
+- `pk_can_print_doc(branch)` is the single gate for reading and writing stored files: a user may store or
+  fetch a branch's document file only if they can print a document of that branch on one of the screens
+  that produce documents (التقارير، سند قبض، سند صرف، كشف الرواتب، الحضور). Deleting needs `delete`.
+- `PalmStore.documentFile()` hashes the produced PDF, reuses the recorded path when it exists, otherwise
+  uploads and records it, then returns a 10-minute signed URL. `document-tools.js` now fetches that stored
+  file and downloads it under the document's real Arabic name, falling back to the locally produced blob if
+  storage is unavailable, so printing never breaks when the bucket is unreachable.
+- Verified live with a temporary accountant account limited to فرع النخيل (account deleted, its receipt and
+  stored files removed afterwards): first download of سند قبض رقم 1 stored one 42,383-byte PDF and recorded
+  one row; the next download reported «تم تجهيز ملف PDF من النسخة المحفوظة» and served the same bytes; the
+  signed URL returned HTTP 200 with the same file; the same call for فرع الياسمين returned nothing, so the
+  branch check holds. Storage still keeps the generation in the browser: phase B replaces the producer, not
+  the path, the table or the permissions.
