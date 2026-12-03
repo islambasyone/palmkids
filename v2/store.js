@@ -226,7 +226,23 @@
     var g = cache.grants || {};
     return Object.keys(g).some(function (b) { return g[b].security && g[b].security.indexOf("view") >= 0; });
   }
-  window.PalmStore = { branches: branchesList, me: me, allows: allows, canAdmin: canAdmin, load: load, save: save, exportJson: exportJson, importJson: importJson, mode: function () { return "cloud"; }, restoreAndSync: function () { return sync(); } };
+  var BUCKET = "pk-attachments";
+  function storageUpload(path, blob, mime) {
+    return sb.storage.from(BUCKET).upload(path, blob, { upsert: false, contentType: mime || blob.type || "application/octet-stream" }).then(function (r) {
+      if (r.error) throw r.error; return r.data;
+    });
+  }
+  function storageSigned(path, seconds, downloadName) {
+    var opts = downloadName ? { download: downloadName } : undefined;
+    return sb.storage.from(BUCKET).createSignedUrl(path, seconds || 600, opts).then(function (r) {
+      if (r.error) throw r.error; return r.data.signedUrl;
+    });
+  }
+  function storageRemove(paths) {
+    return sb.storage.from(BUCKET).remove(paths).then(function (r) { if (r.error) throw r.error; return r.data; });
+  }
+  window.PalmStore = { branches: branchesList, me: me, allows: allows, canAdmin: canAdmin, load: load, save: save, exportJson: exportJson, importJson: importJson, mode: function () { return "cloud"; }, restoreAndSync: function () { return sync(); },
+    storageUpload: storageUpload, storageSigned: storageSigned, storageRemove: storageRemove };
 
   /* ---------- backup buttons in the existing settings dialog ---------- */
   function ui() {

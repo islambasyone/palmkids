@@ -2,6 +2,8 @@
   "use strict";
 
   const records = new Map();
+  const MODULE_KEY = "attachments-v1";
+  const BUCKET = "pk-attachments";
   const views = new WeakMap();
   const previews = new Map();
   const downloads = new Set();
@@ -223,7 +225,7 @@
     }
     const digest = await crypto.subtle.digest("SHA-256",bytes);
     const hash = [...new Uint8Array(digest)].map(b=>b.toString(16).padStart(2,"0")).join("");
-    return {name,blob,hash,mime};
+    return {name,blob,hash,mime,size:blob.size};
   }
 
   function exampleFile() {
@@ -266,8 +268,18 @@
       host.append(element("p","عرض المرفقات غير متاح لهذا الحساب.","att-note"));
       return;
     }
-    if (!records.has(key)) records.set(key,{files:[],journal:[]});
+    if (!records.has(key)) {
+      const saved = (typeof api.module === "function" ? api.module(MODULE_KEY) : null) || {};
+      const record = saved[key] || {};
+      records.set(key,{files:Array.isArray(record.files) ? record.files.slice() : [],journal:Array.isArray(record.journal) ? record.journal.slice() : []});
+    }
     const state = records.get(key);
+    function persist() {
+      if (typeof api.module !== "function") return;
+      const all = Object.assign({}, api.module(MODULE_KEY) || {});
+      all[key] = {files:state.files.map(file => ({id:file.id,name:file.name,mime:file.mime,size:file.size,hash:file.hash,path:file.path,actor:file.actor,at:file.at,documentType:file.documentType || "",description:file.description || "",expiry:file.expiry || ""})),journal:state.journal.slice(0,200)};
+      api.module(MODULE_KEY, all);
+    }
     const policy = policyFor(api,branch);
     const panel = element("section",undefined,"att-panel");
     panel.setAttribute("aria-label","المرفقات");
@@ -293,17 +305,20 @@
       }
       if (!state.journal.length) journalList.append(element("li","لا توجد حركات بعد."));
     }
-    function preview(file,opener,section) {
+    async function preview(file,opener,section) {
       if (!current("attachmentView") || !state.files.includes(file)) return;
+      let url;
+      try { url = await api.storage.signed(file.path, 600); }
+      catch (error) { note.textContent = "تعذّر فتح المعاينة. جرّب التنزيل أو أعد المحاولة."; return; }
+      if (!current("attachmentView")) return;
       clearPreview(host);
-      const url = URL.createObjectURL(file.blob);
       const box = element("div",undefined,"att-preview");
       previews.set(host,{box,url});
       const close = button("إغلاق المعاينة",() => { clearPreview(host); opener.focus(); });
       if (file.mime === "application/pdf") {
         const title = element("b",file.name);
         title.dir = "auto";
-        const details = element("span","PDF · "+formatSize(file.blob.size),"att-note");
+        const details = element("span","PDF · "+formatSize(file.size),"att-note");
         details.dir = "ltr";
         const external = button("فتح في عارض PDF بالجهاز",() => {
           if (!current("attachmentView") || previews.get(host)?.box!==box || !state.files.includes(file)) return;
@@ -332,15 +347,16 @@
       log("view",file);
       updateHistory();
     }
-    function download(file) {
+    async function download(file) {
       if (!current("attachmentDownload") || !state.files.includes(file)) return;
-      const url = URL.createObjectURL(file.blob);
-      downloads.add(url);
+      let url;
+      try { url = await api.storage.signed(file.path, 600, file.name); }
+      catch (error) { note.textContent = "تعذّر تنزيل الملف. أعد المحاولة."; return; }
+      if (!current("attachmentDownload")) return;
       const link = element("a");
       link.href = url;
       link.download = file.name;
       link.click();
-      setTimeout(()=>{ if (downloads.delete(url)) URL.revokeObjectURL(url); },1500);
       log("download",file);
       updateHistory();
     }
@@ -352,7 +368,7 @@
         const copy = element("div",undefined,"att-copy");
         const title = element("b",file.name);
         title.dir = "auto";
-        copy.append(title,element("small",file.name.split(".").pop().toUpperCase()+" · "+formatSize(file.blob.size)+" · "+file.actor));
+        copy.append(title,element("small",file.name.split(".").pop().toUpperCase()+" · "+formatSize(file.size)+" · "+file.actor));
         const metadata=documentSummary(file);
         if (metadata) copy.append(element("small",metadata));
         const controls = element("div",undefined,"att-actions");
@@ -386,6 +402,8 @@
             confirm.append(element("span","حذف "+file.name+"؟"),button("تأكيد الحذف",() => {
               if (!current("attachmentDelete") || !state.files.includes(file)) return;
               state.files.splice(state.files.indexOf(file),1);
+              persist();
+              if (file.path) api.storage.remove([file.path]).catch(()=>{});
               log("remove",file);
               refreshList();
               note.textContent = "حُذف المرفق.";
@@ -411,7 +429,7 @@
       input.accept = policy.formats.flatMap(format=>format==="jpg"?[".jpg",".jpeg"]:["."+format]).join(",");
       const uid = ++serial;
       input.id = "attachment-input-"+uid; label.htmlFor = input.id;
-      const help = element("p",policy.formats.map(format=>format.toUpperCase()).join(" / ")+" · حتى "+policy.fileMiB+" MiB للملف و"+policy.batch+" ملفات في المرة. استخدم أمثلة فقط. تُمسح الملفات عند تحديث الصفحة أو إغلاقها.","att-note");
+      const help = element("p",policy.formats.map(format=>format.toUpperCase()).join(" / ")+" · حتى "+policy.fileMiB+" MiB للملف و"+policy.batch+" ملفات في المرة. تُرفع الملفات إلى مساحة الفرع على الخادم وتُحفظ مع ملف الطفل أو الموظف.","att-note");
       help.id = "attachment-help-"+uid;
       input.setAttribute("aria-describedby",help.id);
       const example = button("إضافة ملف مثال",()=>add([exampleFile()]),"att-example");
@@ -420,7 +438,7 @@
         if (files.length>policy.batch) throw new Error("الحد الأقصى لعدد الملفات في المرة "+policy.batch+".");
         let branchUsed=0, sessionUsed=0;
         for (const [scope,record] of records) {
-          const size = record.files.reduce((sum,item)=>sum+item.blob.size,0);
+          const size = record.files.reduce((sum,item)=>sum+(Number(item.size)||0),0);
           sessionUsed+=size;
           if (JSON.parse(scope)[0]===branch) branchUsed+=size;
         }
@@ -428,7 +446,7 @@
         for (const file of files) {
           const extension = file.name.split(".").pop().toLowerCase().replace(/^jpeg$/,"jpg");
           if (!policy.formats.includes(extension)) throw new Error("هذا النوع غير مسموح في إعدادات مرفقات الفرع.");
-          const size = stored ? file.blob.size : file.size;
+          const size = stored ? (Number(file.size)||0) : file.size;
           if (!size || size>policy.fileMiB*mib) throw new Error("الحجم المسموح أكبر من صفر وحتى "+policy.fileMiB+" MiB للملف.");
           incoming+=size;
         }
@@ -448,11 +466,24 @@
             throw new Error("هذه المجموعة تحتوي على ملف مكرر. اختر الملفات الجديدة فقط.");
           }
           withinPolicy(ready,true);
-          for (const file of ready) {
-            Object.assign(file,{id:crypto.randomUUID(),actor:api.employee,documentType:"",description:"",expiry:""});
-            state.files.unshift(file);
-            log("add",file);
+          const uploaded = [];
+          try {
+            for (const file of ready) {
+              const id = crypto.randomUUID();
+              const ext = file.name.split(".").pop().toLowerCase().replace(/^jpeg$/,"jpg");
+              const path = branch+"/"+type+"/"+id+"/"+id+"."+ext;
+              await api.storage.upload(path,file.blob,file.mime);
+              uploaded.push(path);
+              state.files.unshift({id,name:file.name,mime:file.mime,size:file.blob.size,hash:file.hash,path,
+                actor:api.employee,at:new Date().toISOString(),documentType:"",description:"",expiry:""});
+              log("add",{...file,id});
+            }
+          } catch (error) {
+            if (uploaded.length) api.storage.remove(uploaded).catch(()=>{});
+            state.files.splice(0,uploaded.length);
+            throw new Error("تعذّر رفع الملفات إلى الخادم. راجع الاتصال وصلاحية الإرفاق.");
           }
+          persist();
           refreshList();
           note.textContent = "تمت إضافة "+ready.length+" من الملفات.";
         } catch (error) {

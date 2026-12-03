@@ -364,6 +364,8 @@
     return true;
   }
   const api = {
+    module(key,value){const modules=current().modules;if(arguments.length>1){modules[key]=value;save();return value;}return modules[key];},
+    storage:{upload:(path,blob,mime)=>window.PalmStore.storageUpload(path,blob,mime),signed:(path,seconds,name)=>window.PalmStore.storageSigned(path,seconds,name),remove:paths=>window.PalmStore.storageRemove(paths)},
     today,kinds,icon,go,log,session,can,act,currentTime,applyMove,addChild,updateChild,childCustody,changeChildCustody,refresh:render,settings:()=>byId("preferences").showModal(),
     canManageServices,saveOrganizationService,
     organizationServices(){
