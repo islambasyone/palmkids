@@ -36,3 +36,5 @@
 .att-policy fieldset label { display: flex; align-items: center; gap: .3rem; min-height: 44px; }
 .att-policy input[type="number"], .att-editor input, .att-editor select { width: 100%; min-width: 0; min-height: 44px; padding: .4rem; border: 1px solid var(--line); border-radius: .35rem; font: inherit; color: var(--ink); background: var(--paper); }
 @media (max-width: 35rem) { .att-row { grid-template-columns: 1fr; } }
+
+.att-warn{display:block;margin-top:4px;color:#8a3b2b;font-weight:700}

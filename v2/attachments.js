@@ -371,6 +371,11 @@
         copy.append(title,element("small",file.name.split(".").pop().toUpperCase()+" · "+formatSize(file.size)+" · "+file.actor));
         const metadata=documentSummary(file);
         if (metadata) copy.append(element("small",metadata));
+        if (file.deleteFailed) {
+          const warn = element("small","لم يتم حذف الملف من التخزين — المرفق محفوظ. جرّب الحذف تاني أو نزّله قبل الحذف.","att-warn");
+          warn.setAttribute("role","alert");
+          copy.append(warn);
+        }
         const controls = element("div",undefined,"att-actions");
         const view = button("معاينة",()=>preview(file,view,row));
         controls.append(view);
@@ -399,16 +404,29 @@
             const confirm = element("div",undefined,"att-confirm");
             remove.disabled = true;
             const cancel = button("إلغاء",()=>{confirm.remove();remove.disabled=false;remove.focus();});
-            confirm.append(element("span","حذف "+file.name+"؟"),button("تأكيد الحذف",() => {
+            const go = button("تأكيد الحذف",async () => {
               if (!current("attachmentDelete") || !state.files.includes(file)) return;
+              go.disabled = true;
+              let failure = null;
+              if (file.path) { try { await api.storage.remove([file.path]); } catch (e) { failure = e; } }
+              if (failure) {
+                file.deleteFailed = new Date().toISOString();
+                file.deleteError = String(failure.message || failure).slice(0,300);
+                persist();
+                log("remove-failed",file,"فشل حذف الملف من التخزين · "+file.deleteError);
+                confirm.remove(); remove.disabled = false; refreshList();
+                note.textContent = "ما قدرناش نحذف الملف من التخزين، فالمرفق لسه محفوظ وظاهر. جرّب الحذف تاني.";
+                note.focus({preventScroll:true});
+                return;
+              }
               state.files.splice(state.files.indexOf(file),1);
               persist();
-              if (file.path) api.storage.remove([file.path]).catch(()=>{});
               log("remove",file);
               refreshList();
               note.textContent = "حُذف المرفق.";
               note.focus();
-            },"att-danger"),cancel);
+            },"att-danger");
+            confirm.append(element("span","حذف "+file.name+"؟"),go,cancel);
             row.append(confirm);
             cancel.focus();
           },"att-danger");

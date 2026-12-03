@@ -15,7 +15,7 @@
     removeItem: function (k) { try { if (local) local.removeItem(k); } catch (e) {} delete mem[k]; }
   };
   var sb = null, uid = null, ctx = null, cacheKey = null;
-  var cache = { state: null, versions: {}, gversions: {}, dirty: {}, gdirty: {}, grants: {}, ctx: null };
+  var cache = { state: null, versions: {}, gversions: {}, dirty: {}, gdirty: {}, conflicts: {}, gconflicts: {}, grants: {}, ctx: null };
   var lastSent = {}, timer = null, busy = false, frozen = false, status = "off";
   var chip = null, chipTimer = null;
 
@@ -23,14 +23,15 @@
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
 
   /* ---------- status chip ---------- */
-  var LABELS = { saved: "تم الحفظ", saving: "جاري الحفظ…", offline: "غير متصل: محفوظ على الجهاز", conflict: "تغيّر على الخادم", update: "فيه تحديث: اضغط للتحديث", denied: "لا تملك صلاحية الحفظ" };
+  var LABELS = { saved: "تم الحفظ", saving: "جاري الحفظ…", offline: "غير متصل: محفوظ على الجهاز", conflict: "تعارض: نسختك محفوظة — اضغط للمراجعة", update: "فيه تحديث: اضغط للتحديث", denied: "لا تملك صلاحية الحفظ" };
   function setStatus(s) {
     status = s;
     if (!chip) {
       chip = el("button", { type: "button", id: "pk-chip" });
       chip.style.cssText = "position:fixed;left:8px;bottom:84px;z-index:2147483000;font:600 12px Cairo,system-ui,sans-serif;padding:6px 10px;border-radius:999px;border:1px solid #cfdad6;background:#fff;color:#16302f;box-shadow:0 1px 4px rgba(0,0,0,.12);opacity:.92";
       chip.addEventListener("click", function () {
-        if (status === "update" || status === "conflict") { location.reload(); return; }
+        if (status === "update") { location.reload(); return; }
+        if (status === "conflict") { showConflictPanel(); return; }
         if (status === "offline") { scheduleSync(); }
       });
       document.body.appendChild(chip);
@@ -172,7 +173,16 @@
       }
     } catch (e) { offline = true; }
     writeCache(); busy = false;
-    if (conflict) { setStatus("conflict"); frozen = true; cache.dirty = {}; cache.gdirty = {}; writeCache(); return; }
+    if (conflict) {
+      var stc = cache.state || {}, at = new Date().toISOString();
+      ctx.branches.forEach(function (b) {
+        var d = stc.data && stc.data[b.id];
+        if (!d || !cache.dirty[b.id]) return;
+        cache.conflicts[b.id] = { doc: d, base: cache.versions[b.id] || 0, at: at, name: b.name || b.id };
+      });
+      GKEYS.forEach(function (k) { if (cache.gdirty[k] && stc[k] != null) cache.gconflicts[k] = { value: stc[k], base: cache.gversions[k] || 0, at: at }; });
+      setStatus("conflict"); frozen = true; cache.dirty = {}; cache.gdirty = {}; writeCache(); return;
+    }
     if (offline) { setStatus("offline"); setTimeout(scheduleSync, 15000); return; }
     setStatus(denied ? "denied" : "saved");
   }
@@ -188,6 +198,73 @@
     } catch (e) {}
   }
 
+
+  /* ---------- conflict resolution ---------- */
+  function download(name, data) {
+    try {
+      var blob = new Blob([JSON.stringify(data, null, 1)], { type: "application/json" });
+      var a = el("a", { href: URL.createObjectURL(blob), download: name });
+      document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+    } catch (e) {}
+  }
+  function showConflictPanel() {
+    var old = document.getElementById("pk-conflict");
+    if (old) { old.remove(); return; }
+    var box = el("div", { id: "pk-conflict", dir: "rtl" });
+    box.style.cssText = "position:fixed;inset:0;z-index:2147483600;background:rgba(15,40,38,.45);display:flex;align-items:flex-start;justify-content:center;padding:16px;overflow:auto;font-family:Cairo,system-ui,sans-serif;color:#16302f";
+    var inner = el("div");
+    inner.style.cssText = "width:100%;max-width:460px;background:#fff;border:1px solid #d6e1dd;border-radius:14px;padding:16px;box-shadow:0 6px 24px rgba(0,0,0,.18)";
+    box.appendChild(inner); document.body.appendChild(box);
+    var rows = Object.keys(cache.conflicts || {}).map(function (b) { return { key: b, kind: "branch", item: cache.conflicts[b] }; })
+      .concat(Object.keys(cache.gconflicts || {}).map(function (k) { return { key: k, kind: "global", item: cache.gconflicts[k] }; }));
+    var html = '<h2 style="margin:0 0 6px;font-size:17px">فيه تعديلات محلية ما اترفعتش</h2>' +
+      '<p style="font-size:13px;line-height:1.7;margin:0 0 12px">الخادم اتغيّر من جهاز تاني قبل ما تعديلاتك تتحفظ. تعديلاتك محفوظة هنا ومش هتضيع. اختار: تحتفظ بنسختك، تاخد نسخة الخادم، أو تنزّل نسختك قبل ما تقرر.</p>';
+    if (!rows.length) html += '<p style="font-size:13px">مفيش تعارضات معلّقة.</p>';
+    inner.innerHTML = html + '<div id="pk-cf-list"></div><button id="pk-cf-close" style="margin-top:10px;width:100%;padding:10px;border:0;border-radius:8px;background:#e1f1ed;color:#096568;font:700 14px Cairo,system-ui,sans-serif">إغلاق</button>';
+    var list = inner.querySelector("#pk-cf-list");
+    rows.forEach(function (r) {
+      var card = el("div");
+      card.style.cssText = "border:1px solid #e2ebe8;border-radius:10px;padding:10px;margin:8px 0";
+      var label = r.kind === "branch" ? (r.item.name || r.key) : r.key;
+      card.appendChild(el("div", {}, '<b>' + esc(label) + '</b><div style="font-size:12px;color:#5b7370">' + (r.kind === "branch" ? "بيانات الفرع" : "إعدادات عامة") + ' · ' + esc(r.item.at || "") + '</div>'));
+      var acts = el("div"); acts.style.cssText = "display:flex;gap:8px;flex-wrap:wrap;margin-top:8px";
+      function b(text, bg, color, fn) {
+        var x = el("button", { type: "button" }, text);
+        x.style.cssText = "padding:8px 12px;border:0;border-radius:8px;background:" + bg + ";color:" + color + ";font:700 13px Cairo,system-ui,sans-serif";
+        x.addEventListener("click", fn); acts.appendChild(x);
+      }
+      b("استخدم نسختي", "#096568", "#fff", function () { keepMine(r); });
+      b("تنزيل نسختي", "#e1f1ed", "#096568", function () { download("palmkids-conflict-" + r.key + "-" + (r.item.at || "").replace(/[:.]/g, "-") + ".json", r.item.doc || r.item.value); });
+      b("نسخة الخادم", "#f4e7e4", "#8a3b2b", function () { dropMine(r); });
+      card.appendChild(acts); list.appendChild(card);
+    });
+    inner.querySelector("#pk-cf-close").addEventListener("click", function () { box.remove(); });
+  }
+  async function keepMine(r) {
+    try {
+      if (r.kind === "branch") {
+        var d = await sb.from("pk_branch_docs").select("version").eq("branch_id", r.key).maybeSingle();
+        if (d.error) throw d.error;
+        cache.versions[r.key] = d.data ? d.data.version : 0;
+        cache.state = cache.state || {}; cache.state.data = cache.state.data || {};
+        cache.state.data[r.key] = r.item.doc; cache.dirty[r.key] = true; delete cache.conflicts[r.key];
+      } else {
+        var g = await sb.from("pk_global").select("version").eq("key", r.key).maybeSingle();
+        if (g.error) throw g.error;
+        cache.gversions[r.key] = g.data ? g.data.version : 0;
+        cache.state = cache.state || {}; cache.state[r.key] = r.item.value; cache.gdirty[r.key] = true; delete cache.gconflicts[r.key];
+      }
+      frozen = false; writeCache();
+      var panel = document.getElementById("pk-conflict"); if (panel) panel.remove();
+      setStatus("saving"); scheduleSync();
+    } catch (e) { setStatus("offline"); }
+  }
+  function dropMine(r) {
+    if (r.kind === "branch") delete cache.conflicts[r.key]; else delete cache.gconflicts[r.key];
+    writeCache();
+    if (!Object.keys(cache.conflicts || {}).length && !Object.keys(cache.gconflicts || {}).length) { location.reload(); return; }
+    var panel = document.getElementById("pk-conflict"); if (panel) { panel.remove(); showConflictPanel(); }
+  }
   /* ---------- PalmStore API used by mobile-shell.js ---------- */
   function load() { return cache.state ? JSON.stringify(cache.state) : null; }
   function save(text) {
@@ -315,7 +392,10 @@
     var o2 = document.getElementById("pk-auth"); if (o2) o2.remove();
     await loadScript("mobile-shell.js?v=0.9.0");
     await loadScript("searchable-select.js?v=0.9.0");
-    ui(); setStatus("saved"); securityRoute();
+    ui();
+    var pendingConflicts = Object.keys(cache.conflicts || {}).length + Object.keys(cache.gconflicts || {}).length;
+    if (pendingConflicts) { frozen = true; setStatus("conflict"); } else setStatus("saved");
+    securityRoute();
     if (Object.keys(cache.dirty).length || Object.keys(cache.gdirty).length) scheduleSync(); else { ctx.branches.forEach(function (b) { if (cache.state.data && cache.state.data[b.id]) lastSent[b.id] = stable(cache.state.data[b.id]); }); GKEYS.forEach(function (k) { if (cache.state[k] != null) lastSent["g:" + k] = stable(cache.state[k]); }); }
     setInterval(poll, 30000);
   }

@@ -121,3 +121,21 @@
 
 ### التنفيذ في القاعدة
 جدول `screens` (كل شاشة)، جدول `actions` (القائمة أعلاه)، جدول `role_screen_actions(role, screen, action, scope)`، وجدول `user_overrides`. سياسات RLS تفحص `can(screen, action, branch)`. الواجهة تخفي الأزرار بنفس الدالة.
+
+## Phase 6 — issue fixes from automated review (2026-12-04)
+
+- **#24 explicit deny now wins.** `supabase/schema-v5.sql` rewrites `pk_can_action`, `pk_has_view`
+  and `pk_has_write` to the same precedence as `pk_can`: an unexpired per-person override decides
+  the result (allow or deny) and a deny wins a tie at the same specificity; role grants apply only
+  when no override matches. Specificity order: branch+screen+action, branch+screen, branch+action,
+  screen+action, screen, action, global. `pk_user_grants` (the UI's source of truth) already runs
+  through this path, so the matrix shows the effective permission.
+- **#25 conflicts keep local edits.** `v2/store.js` no longer throws away unsaved work on a version
+  conflict: each affected branch/global document is copied to `cache.conflicts` /
+  `cache.gconflicts` (persisted with the local cache), the status chip reads «تعارض: نسختك محفوظة»
+  and opens a panel with three explicit choices — keep mine (force save on top of the current
+  server version), download my copy as JSON, or take the server copy. Conflicts survive reloads.
+- **#26 failed Storage deletion keeps the record.** `v2/attachments.js` deletes the Storage object
+  first and only then removes the metadata. A failed removal keeps the attachment visible with a
+  red notice, records `deleteFailed`/`deleteError` on the record and writes a `remove-failed` audit
+  entry, so the file is never orphaned without a record and the user can retry.
