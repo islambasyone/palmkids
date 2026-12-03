@@ -65,8 +65,9 @@
     var role = data.roles.filter(function (r) { return r.id === roleSel; })[0] || data.roles[0]; roleSel = role.id;
     var out = (note ? '<div class="note">' + esc(note) + "</div>" : "") + '<div class="card"><div class="row"><select id="pk-rsel">' + opts(data.roles.map(function (r) { return [r.id, r.name + (r.is_owner ? " (ثابت)" : "")]; }), roleSel) + '</select></div>' +
       '<div class="row"><input type="text" id="pk-nr-id" placeholder="معرّف الدور (إنجليزي)" dir="ltr"><input type="text" id="pk-nr-name" placeholder="اسم الدور"><button class="b p" data-act="newrole">إنشاء دور</button></div></div>';
+    if (role.description) out += '<p class="muted" id="pk-rdesc"><b>الدور الافتراضي:</b> ' + esc(role.description) + '</p>';
     if (role.is_owner) return out + '<p class="muted">المالك يملك كل الصلاحيات على كل الفروع.</p>';
-    out += '<p class="muted">علّم الإجراءات المسموحة لدور «' + esc(role.name) + '» في كل شاشة. التغيير يُحفظ فوراً.</p><div class="mx"><table><tr><th class="s">الشاشة</th>' + data.actions.map(function (a) { return "<th>" + esc(a.label) + "</th>"; }).join("") + "</tr>";
+    out += '<p class="muted">علّم الإجراءات المسموحة لدور «' + esc(role.name) + '» في كل شاشة. الافتراضي يمنح الحد الأدنى فقط (البيانات الحساسة والحذف والترحيل والتصدير والمشاركة منح صريح). كل تغيير يُحفظ فوراً ويُسجَّل في سجل الرقابة.</p><div class="mx"><table><tr><th class="s">الشاشة</th>' + data.actions.map(function (a) { return "<th>" + esc(a.label) + "</th>"; }).join("") + "</tr>";
     var grp = "";
     data.screens.forEach(function (s) {
       if (s.grp !== grp) { grp = s.grp; out += '<tr class="gr"><td colspan="' + (data.actions.length + 1) + '">' + esc(grp) + "</td></tr>"; }

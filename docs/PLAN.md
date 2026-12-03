@@ -211,3 +211,19 @@
 - تم اختبار دورة وصول وتسليم اصطناعية لطفل خارج الفرع: الحفظ حدّث الحالة، التسليم رفض بدون اختيار مستلم وتأكيد التحقق من الهوية، وبعد التأكيد عادت الحالة إلى خارج الفرع. الحركة بقيت في السجل بعد إعادة تحميل الصفحة. سجل الرقابة أظهر الحدثين.
 - فحصت تقرير أرصدة الإجازات: البحث غير المطابق يعرض حالة فارغة، ومسح البحث يعيد النتائج والإجمالي. طلب إجازة بلا نوع أو بفترة معكوسة رُفض، وحركة راتب بلا مبلغ رُفضت؛ لم تُسجل طلبات أو حركات راتب.
 - فُحص تصدير سجل الرقابة: بدأ تنزيل Excel وظهرت رسالة نجاح، وسُجلت الحركات السابقة. ولم يتم إرسال أي تقرير أو بيانات خارج التطبيق.
+
+## Least-privilege role defaults (#29, 2026-12-04)
+
+- `supabase/schema-v8.sql` adds `pk_roles.description`, `pk_grant_set(role, screens, actions)` and
+  `pk_reset_role_defaults()`, which rebuilds the built-in role matrix from explicit duty profiles and
+  writes a `security / permission_defaults` audit entry.
+- Defaults after the reset (actions before → after): مدير فرع 923 → 271 (كل تشغيل الرعاية داخل فروعه،
+  بيانات حساسة على الأطفال والأسر والحضور والرعاية والملاحظات، المالية للعرض والتصدير فقط، الرواتب
+  للعرض فقط، بلا إدارة مستخدمين أو إعدادات مركزية)، محاسب 257 → 376 (المالية كاملة، الأطفال والأسر
+  للعرض بدون بيانات حساسة)، استقبال 37 → 68، أخصائي جلسات 16 → 48، إشراف فني 174 → 64 (عرض ومراجعة فقط)،
+  مطلع 34 → 32 (عرض وطباعة فقط). المالك كما هو.
+- The admin role screen now shows each role's default profile and states that sensitive data, delete,
+  posting, export and sharing are explicit grants and that every change is audited.
+- Verified live with temporary accounts (deleted afterwards): استقبال = view/save/edit/print/attach/
+  history/sensitive/share على الأطفال وسند قبض بلا حذف أو تصدير؛ محاسب = أطفال للعرض فقط بلا بيانات
+  حساسة ومالية كاملة؛ مطلع = عرض وطباعة فقط؛ إشراف = عرض وطباعة ومراجعة. كل الأدوار قرأت صفوف فرعها فقط.
