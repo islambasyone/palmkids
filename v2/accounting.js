@@ -94,6 +94,21 @@
   function goLink(ctx,label,path) {
     const a=el('a',label,'op-link');a.href='#accounting/'+path;a.addEventListener('click',e=>{if(!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&!e.altKey){e.preventDefault();ctx.api.go('accounting/'+path);}});return a;
   }
+  function csvCell(v) {
+    const text=String(v==null?'':v).replace(/\s+/g,' ').trim();
+    return /[",\n;]/.test(text) ? '"'+text.replace(/"/g,'""')+'"' : text;
+  }
+  function exportSheet(file,header,columns,rows,metrics) {
+    const lines=[];
+    for(const h of header) lines.push([csvCell(h)].join(','));
+    if(metrics&&metrics.length) { lines.push(''); for(const [k,v] of metrics) lines.push([csvCell(k),csvCell(v)].join(',')); lines.push(''); }
+    lines.push(columns.map(csvCell).join(','));
+    for(const row of rows) lines.push(row.map(csvCell).join(','));
+    const blob=new Blob(['\ufeff'+lines.join('\r\n')],{type:'text/csv;charset=utf-8'});
+    const link=document.createElement('a');
+    link.href=URL.createObjectURL(blob); link.download=file;
+    document.body.append(link); link.click(); setTimeout(()=>{URL.revokeObjectURL(link.href);link.remove();},1000);
+  }
   function table(host,columns,records,caption) {
     const bed=el('div',null,'ac-table-wrap'),t=el('table',null,'ac-table');t.append(el('caption',caption));bed.append(t);host.append(bed);
     const head=t.createTHead().insertRow();columns.forEach(c=>{const th=el('th',c);th.scope='col';head.append(th);});
@@ -292,6 +307,17 @@
       table(out,['المستند','النوع','الرقم','التاريخ','البيان','المبلغ','الحالة'],all.map(e=>[documentNames[e.type],String(e.typeCode||docType(e.type)||''),entryLink(ctx,e),e.date,e.memo,fmt(sums(e.lines)[0]),e.status==='void'?'ملغى':'مسجل']),'قيود '+api.branch);
     }
     form.addEventListener('submit',e=>{e.preventDefault();show();});form.addEventListener('input',show);form.addEventListener('change',show);show();
+    if(allowed(ctx,'export')) {
+      const out2=btn('تصدير Excel',()=>{
+        if(!checkContext(ctx,'financeReports'))return;
+        const all=[...ctx.entries,...ctx.store.entries.filter(e=>e.status==='void')].filter(e=>entryReadable(ctx,e)&&(!type.value||e.type===type.value)&&(!status.value||(e.status||'posted')===status.value)&&(!q.value||[e.number,e.memo].some(v=>western(v).includes(western(q.value))))).sort(ordered).reverse();
+        exportSheet('journal-'+api.branch+'-'+api.today+'.csv',['دفتر القيود · '+api.branch,'حتى '+api.today,'عدد القيود: '+all.length],
+          ['المستند','النوع','الرقم','التاريخ','البيان','المبلغ','الحالة'],
+          all.map(e=>[documentNames[e.type],String(e.typeCode||docType(e.type)||''),e.number,e.date,e.memo,fmt(sums(e.lines)[0]),e.status==='void'?'ملغى':'مسجل']));
+        api.log('تصدير Excel','دفتر القيود','','CSV','financeReports');
+      });
+      form.append(out2);
+    }
   }
   const directional=v=>v===0?'0.00':fmt(Math.abs(v))+(v>0?' مدين':' دائن');
   const weekOf=(value,start)=>{const d=new Date(value+'T12:00:00Z');d.setUTCDate(d.getUTCDate()-(d.getUTCDay()-start+7)%7);return d.toISOString().slice(0,10);};
@@ -387,6 +413,12 @@
       const display=v=>v?.nodeType?v.textContent:String(v??''),cols=r.columns;
       const filters=Object.entries(fields).filter(([k,v])=>!['from','to'].includes(k)&&v.value).map(([,v])=>v.selectedOptions?.[0]?.textContent||v.value);
       if(filters.length)paper.insertBefore(el('p',filters.join(' · ')),paper.children[2]);
+      if(allowed(ctx,'export')) actions.append(btn('تصدير Excel',()=>{
+        if(!checkContext(ctx,'financeReports'))return;
+        exportSheet(slug+'-'+api.branch+'-'+values.to+'.csv',[titles[slug]+' · '+api.branch,(asOf?'حتى ':'من ')+(asOf?'':values.from+' إلى ')+values.to],
+          r.columns,r.rows.map(row=>row.map(display)),r.metrics);
+        api.log('تصدير Excel',titles[slug],'','CSV','financeReports',{document:{type:'report',id:String(slug),number:titles[slug]}});
+      }));
       const id=JSON.stringify([slug,...Object.values(values)]);toolsBar(ctx,actions,{type:'report',id,number:titles[slug],label:titles[slug],date:values.to,employee:api.employee,permission:'financeReports',
         lines:[{label:'الفترة',value:dates},...r.rows.map(row=>({label:display(row[0]),value:row.slice(1).map((x,i)=>cols[i+1]+' '+display(x)).join(' · ')}))],totals:Object.fromEntries(r.metrics)},paper);
     }
