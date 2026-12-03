@@ -281,3 +281,11 @@
   `pk_children` now returns 403 `permission denied for table …`, SELECT still returns 200, and a document
   save still mirrors into the tables (test payment voucher, type 33, appeared and disappeared with the
   document edit).
+
+## Mirror consistency check (#22, 2026-12-04)
+
+- `supabase/schema-v12.sql` adds `pk_split_check()`, which returns one row per branch and module
+  (children, events, employees, vouchers) with the count in the document, the count in the split table and
+  whether they match. Drift would mean a save path bypassed the trigger (bulk copy, restore, manual SQL).
+- Live result: 20 of 20 checks pass — النخيل 10 أطفال/60 حدثاً/3 موظفين، الزهور 12/15، الياسمين 8/10،
+  الندى 9/12، الواحة 6/7، والسندات 0 في كل الفروع.
