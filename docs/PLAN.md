@@ -154,3 +154,15 @@
 ## مرجع التنفيذ الشامل
 
 خريطة الميزات ومعايير تصميم الهاتف وتوليد PDF ومعايير قبول كل شاشة موثقة في [`docs/PRODUCT_FEATURE_BASELINE.md`](PRODUCT_FEATURE_BASELINE.md). تُستخدم كمرجع للأيجنت في مراجعة كل وحدة، وتُحوّل العيوب المؤكدة إلى Issues مع أدلة اختبار اصطناعية.
+
+## Per-branch demo data (issue #23, 2026-12-04)
+
+- `scripts/demo-data.mjs` builds a distinct demo document for each of the four non-Nakhil branches
+  from the Nakhil template: different child names, counts (8 / 12 / 6 / 9), day vs resident mix,
+  guardians, birth and admission dates, a different staff actor per branch, regenerated today
+  events, and module data re-keyed to the branch name.
+- Applied to the live project (`pk_branch_docs`): النخيل keeps its own data, الياسمين 8 أطفال،
+  الزهور 12، الواحة 6، الندى 9.
+- Verified in the app with a temporary manager account (deleted afterwards): all five branch
+  documents load together, each with its own children (counts 10/8/12/6/9) and names, no page errors.
+- All demo data is meant to be deleted before launch.
