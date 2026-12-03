@@ -13,7 +13,7 @@
   const mib = 1024 * 1024;
   const defaultPolicy = () => ({formats:["pdf","png","jpg"],fileMiB:8,batch:10,totalMiB:32});
   const types = {jpg:"image/jpeg", jpeg:"image/jpeg", png:"image/png", pdf:"application/pdf"};
-  const actions = {add:"إضافة مرفق", view:"معاينة مرفق", download:"تنزيل مرفق", remove:"حذف مرفق",edit:"تعديل بيانات مستند"};
+  const actions = {add:"إضافة مرفق", view:"معاينة مرفق", download:"تنزيل مرفق", remove:"حذف مرفق",edit:"تعديل بيانات مستند","remove-failed":"فشل حذف مرفق"};
   let serial = 0;
 
   function element(tag, text, cls) {
@@ -277,7 +277,7 @@
     function persist() {
       if (typeof api.module !== "function") return;
       const all = Object.assign({}, api.module(MODULE_KEY) || {});
-      all[key] = {files:state.files.map(file => ({id:file.id,name:file.name,mime:file.mime,size:file.size,hash:file.hash,path:file.path,actor:file.actor,at:file.at,documentType:file.documentType || "",description:file.description || "",expiry:file.expiry || ""})),journal:state.journal.slice(0,200)};
+      all[key] = {files:state.files.map(file => ({id:file.id,name:file.name,mime:file.mime,size:file.size,hash:file.hash,path:file.path,actor:file.actor,at:file.at,documentType:file.documentType || "",description:file.description || "",expiry:file.expiry || "",deleteFailed:file.deleteFailed || "",deleteError:file.deleteError || ""})),journal:state.journal.slice(0,200)};
       api.module(MODULE_KEY, all);
     }
     const policy = policyFor(api,branch);
