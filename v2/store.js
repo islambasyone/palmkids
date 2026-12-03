@@ -387,7 +387,10 @@
       if (!signed.error) return { url: signed.data.signedUrl, stored: true, sha: hash };
     }
     var up = await sb.storage.from(DOCBUCKET).upload(path, opts.blob, { upsert: false, contentType: "application/pdf" });
-    if (up.error && !/already exists|duplicate/i.test(String(up.error.message || ""))) return null;
+    if (up.error && !/already exists|duplicate/i.test(String(up.error.message || ""))) {
+      if (window.console) console.warn("pk-documents upload:", up.error.message);
+      return null;
+    }
     await sb.from("pk_documents").insert({ branch_id: branch, doc_type: type, doc_id: id, sha: hash, path: path, bytes: opts.blob.size, created_by: uid });
     var s2 = await sb.storage.from(DOCBUCKET).createSignedUrl(path, 600, opts.name ? { download: opts.name } : undefined);
     if (s2.error) return null;
