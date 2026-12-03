@@ -248,3 +248,21 @@
   signed URL returned HTTP 200 with the same file; the same call for فرع الياسمين returned nothing, so the
   branch check holds. Storage still keeps the generation in the browser: phase B replaces the producer, not
   the path, the table or the permissions.
+
+## Split tables: employees and vouchers (#22 slice 3, 2026-12-04)
+
+- `supabase/schema-v10.sql` adds `pk_employees` and `pk_vouchers`, both keyed `(branch_id, id)` and secured
+  through `pk_can_action` on the screens that own the data: الموظفون for staff rows, وسندات القبض/الصرف
+  for vouchers, with `pk_can_view_money(branch)` deciding who may read a branch's money rows at all.
+- The document stays the source of truth. `pk_split_employees_internal` reads
+  `modules.team-attendance-v1.branches[name=branch].employees`, and `pk_split_vouchers_internal` reads
+  `modules["operations-v2:<branch>"].data.cash`, filling `flow`, the numeric type code (32 قبض / 33 صرف),
+  the serial, amount in piasters, box, method, party, reference and status.
+- `pk_after_branch_doc` now refreshes children, events, employees and vouchers on every document save, and
+  `pk_split_all` reports all four counts per branch.
+- Backfilled live: النخيل 3 موظفين، باقي الفروع 0 (لا موظفين في بياناتها التجريبية)، والسندات 0 لأن دفتر
+  السندات فاضي بعد حذف بيانات الاختبار. اختبار المسار الكامل: إضافة سند تجريبي إلى مستند فرع النخيل أحدثت
+  صفاً واحداً في `pk_vouchers` بنوع 32، وحذفه من المستند حذف الصف؛ ثم أُعيد المستند إلى حالته (version 74)
+  وعدد الأحداث 104 والسندات 0.
+- Families: لا يوجد موديول أسر مستقل في المستند الحالي (الأسرة موجودة داخل بيانات الطفل والوصاية في
+  `child-custody-v1`)، فلا يوجد ما يُقسم له؛ يُعاد النظر لو أضفت شاشة أسر مستقلة.
