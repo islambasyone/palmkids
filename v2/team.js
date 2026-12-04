@@ -115,7 +115,7 @@
     const sample = csvSample(device);
     const csv = details("استيراد CSV محلي",muted("استخدم بيانات تجربة فقط. يفحص الاستيراد الملف كاملًا ثم يعالج كل حركة مرة واحدة لهذا الجهاز.") +
       form("csv",'<label>ملف CSV تجريبي<input name="file" type="file" accept=".csv,text/csv"></label>' +
-      `<label>محتوى CSV<textarea name="csv" dir="ltr" rows="5" maxlength="48000">${escape(sample)}</textarea></label>` + submit("استيراد الحركات")));
+      `<label>محتوى CSV<textarea name="csv" dir="ltr" rows="5" maxlength="48000">${escape(sample)}</textarea></label>` + `<button class="btn" type="submit" name="mode" value="preview">معاينة قبل الاستيراد</button>` + `<button class="btn primary" type="submit" name="mode" value="apply">استيراد الحركات</button>`));
     return nav + section(deviceLabel(device), muted(`البروتوكول ${device.protocol} · الموصل ${device.adapter}`) +
       muted("توافق العتاد غير مختبَر. الاتصال والسحب والدفع وواجهة الشركة محاكاة داخل المتصفح.") +
       `<p>آخر مزامنة ${stamp(device.sync)}</p><div class="team-actions">${button("connect",device.connected ? "فصل المحاكي" : "توصيل المحاكي")}${link(`devices/${device.id}/edit`,"تعديل الجهاز")}</div>`) +
@@ -383,6 +383,17 @@
             }
             if (!root.isConnected || !allowed() || host.querySelector(".pk-team") !== root) return;
             const entries = csvRows(csv,device);
+            if (event.submitter?.value === "preview") {
+              // nothing is written: classify every row the way the import would
+              const seen = new Map(); let fresh = 0, same = 0, clash = 0, unmapped = 0;
+              entries.forEach(row => {
+                const previous = seen.get(row.ref) || branch.events.find(e => e.device === device.id && e.ref === row.ref);
+                if (previous) { const ok = previous.code === row.code && previous.direction === row.direction && (previous.original ?? previous.time) === row.time; if (ok) same++; else clash++; return; }
+                seen.set(row.ref,{code:row.code,direction:row.direction,time:row.time});
+                if (device.mappings.some(m => m.code === row.code)) fresh++; else { fresh++; unmapped++; }
+              });
+              return failure(`معاينة فقط، لم يُحفظ شيء: ${entries.length} صفًا سليمًا · جديدة ${fresh} (منها بكود غير مرتبط بموظف ${unmapped}، تُعلَّق حتى الربط) · مكررة تُتجاهل ${same} · تعارض معرّف يُرفض ${clash}. اضغط «استيراد الحركات» للتنفيذ.`);
+            }
             const results = new Map();
             entries.forEach(entry => {
               const result = ingest(branch,device,entry,log);
