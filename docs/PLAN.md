@@ -543,3 +543,10 @@ Walked a new reception account on zuhur on mobile (account deleted afterwards). 
 - Found with a viewer account: on operations screens (families, appointments, assessments, rooms, care, supervision...) the save buttons worked on screen and said "saved", while the server ignored the write. Now `api.canWrite` (any write grant on the screen) disables those buttons with a "view only" note; the server was already correct.
 - Phone search: needs `children.sensitive` as well as contact view and attendance (viewer finds nothing by number); it only sees the open branch's children (a reception account on zuhur finds no nakhil number).
 - Checked: reception dashboard (present now, follow-up, today's sessions with rooms, 7-day movement) and a 320px-high viewport (save button reachable, no horizontal scroll). Not covered: dues and room occupancy on the dashboard, long lists with real volume.
+
+
+## Live QA continuation — branch initialization failure (#32, 2026-12-04)
+
+- On the public V2 app, reload displayed «مشكلة في الاتصال» with `Cannot set properties of undefined (setting 'nakhil')`. Clicking «إعادة المحاولة» dismissed the banner only briefly; it returned on another route attempt or page load.
+- Reproduced from a fresh tab: the day dashboard rendered initially, then the first attempt to open Attendance triggered the same error and navigation did not complete. No business data was changed during this reproduction.
+- Opened [Issue #32](https://github.com/islambasyone/palmkids/issues/32) to investigate branch-scoped initialization and retry behavior. This blocks further live screen traversal in the affected session; resume the route-by-route audit after the initialization failure is fixed. Do not clear browser storage as a workaround because that could discard the owner’s local state.
