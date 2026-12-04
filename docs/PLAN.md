@@ -429,3 +429,16 @@
   the movement rules). Those must see the real stored values, not a masked view.
 - Live check on a temporary branch_manager on zuhur (deleted afterwards): اليوم showed 3 حاضرين, سجل الحركة 15
   صفاً, الحضور 12 ملفاً, no page errors.
+
+## A limited account gets its own branch document (#22 slice 9, 2026-12-04)
+
+- `supabase/schema-v20.sql`: `pk_read_branch(branch)` composes one branch's whole document from the tables and
+  keeps only what the account may open: module keys filtered per screen, the other branches' team entries
+  emptied, money only with `pk_can_view_money`, children through the masked read model, plus catalogs,
+  permissions and `nextId` so the client behaves the same.
+- `doc_sel` on `pk_branch_docs` now requires `pk_has_write`, so the table no longer hands a full document to an
+  account that only reads. The client asks `pk_read_branch` for any branch it got no row for and never pushes it.
+- Live check with a temporary branch_manager and a viewer on zuhur (both deleted afterwards): the viewer read 0
+  rows from the table and got 12 children with the guardian as «—», 15 events, 3 cash rows and the other branch's
+  team emptied; the manager kept the real guardian and 3 employees. اليوم, سجل الحركة and الحضور render on mobile
+  for both, no page errors, and no version bump: a writer's read does not push, a reader cannot.
