@@ -380,3 +380,17 @@
   (1500.50 مثلاً) كان هيرمي `22P02` جوه trigger الحفظ ويفشل حفظ المستند كله. اتحول العمود إلى
   `numeric(14,2)` والتحويل بقى عبر `numeric` مع تقريب منزلتين (`supabase/schema-v14.sql`).
 - اتحقق عملياً: التعبئة نجحت بمبالغ عشرية، والدفتر والشاشات عرضت الأرقام صح.
+
+## Screens read from the split tables (#22 slice 5, 2026-12-04)
+
+- `store.js` now loads a branch's read model once (`pk_read_units`), caches it per branch and drops the cache
+  after a save so the next render refetches. `PalmStore.readUnits(branch)` is the sync accessor the screens use.
+- `mobile-shell.js`: the `children` and `events` the screens render come from that model, merged with any row
+  that exists only in the document (a child just added, not yet saved). If the table returns nothing for a unit
+  the document has rows for, the document stays the source, so a partial mirror cannot blank a screen.
+- Verified live with two temporary accounts on فرع الزهور (both deleted afterwards): مدير فرع saw the attendance
+  screen with 12 ملفاً و12 صفاً and the child file fully (event log included), «تم الحفظ» appeared and there were
+  no page errors; مطلع saw the same child file with the family-handover action unavailable instead of the button.
+- Employees and vouchers still read from the document; they move next, then document reads get restricted.
+- Trap to guard before it bites: a role with edit on children but without `sensitive` would open the edit form
+  pre-filled with «—». No role has that combination today.
