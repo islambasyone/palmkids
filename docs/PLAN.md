@@ -408,3 +408,14 @@
   `identical = true`, then the transaction was rolled back so no demo money was left behind. Fidelity is
   25 of 25 across the five branches.
 - Still on the document: bookings, assessments, care notes, family, and the accounting modules.
+
+## Appointments as their own table (#22 slice 7, 2026-12-04)
+
+- `supabase/schema-v19.sql`: `pk_bookings` (child, day, start/end, room, type, staff, state, service, note,
+  `ord`, `payload`) mirroring `operations-v2:<branch>.data.bookings`, read through
+  `pk_can_action(branch,'appointments','view')`, written only by the split function.
+- `pk_read_bookings` returns the unit in the document's shape; `pk_read_units` now carries seven keys and the
+  fidelity check covers six units per branch.
+- Live check with a temporary branch_manager on zuhur (deleted afterwards): two bookings came back exactly as
+  the document holds them, and fidelity is 30 of 30 across the five branches.
+- Still on the document: assessments, care notes, shifts, family, and the accounting modules.
