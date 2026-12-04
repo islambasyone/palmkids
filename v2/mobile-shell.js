@@ -837,7 +837,8 @@
       const host=byId("module"); host.replaceChildren();
       const module=[window.PalmChildren,window.PalmTeam,window.PalmOperations,window.PalmCenter,window.PalmAccounting,window.PalmContacts,window.PalmPortalIndex].find(m=>m?.routes.includes(base));
       // A sub-screen with its own grant (reception holds accounts/receipt but not the accounts overview) opens on that grant.
-      const baseOpen = can(base) || (actual!==base && SCREEN_SET.has(actual) && can(actual));
+      const baseOpen = can(base) || (actual!==base && SCREEN_SET.has(actual) && can(actual)) ||
+        (base==="accounts" && actual!==base && ["accounts/receipt","accounts/payment","accounts/dues","accounts/ledger"].some(k=>can(k)));
       if (module && baseOpen && can(actual)) {
         module.render(actual,host,api);
         const route=routeLabels.has(actual)?actual:base;
