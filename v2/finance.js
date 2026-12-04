@@ -50,6 +50,13 @@
   const DOC_TYPE={receipt:32,payment:33};
   const voucherNo = row => String(row.no);
   const voucherType = row => DOC_TYPE[row.flow] || '';
+  const voucherScreen = flow => 'accounts/'+flow;
+  const voucherAction = (api,flow,action) => api.can(voucherScreen(flow),false) && api.act(voucherScreen(flow),action);
+  const locked = (api,row) => row.status==='void' || row.legacy || row.reviewed===true || window.PalmPeriods?.isClosed(api,row.date);
+  const canEdit = (api,row) => !locked(api,row) && voucherAction(api,row.flow,'edit') &&
+    (!allocations(row.lines).size || api.can('subscriptions',false));
+  const canCancel = (api,row) => !locked(api,row) && voucherAction(api,row.flow,'cancel') &&
+    voucherAction(api,row.flow,'delete') && (!allocations(row.lines).size || api.can('subscriptions',false));
   const signed = row => row.flow==='receipt'?1:-1;
   const activeRows = data => data.cash.filter(v=>v.status!=='void');
   function totalMovement(rows,box) {
@@ -68,9 +75,9 @@
   }
   function post(ctx,input) {
     const {api,data,branch}=ctx,f=model(data,api);
-    if (branch!==api.branch || !Object.hasOwn(kind,input.flow) || !can(api,saveGrant[input.flow])) return {error:'صلاحية تسجيل هذا السند غير متاحة.'};
+    if (branch!==api.branch || !Object.hasOwn(kind,input.flow) || !voucherAction(api,input.flow,input.editId?'edit':'save')) return {error:'صلاحية تسجيل هذا السند غير متاحة.'};
     const old=input.editId?data.cash.find(v=>v.id===input.editId):null;
-    if(input.editId && (!old || old.revision!==input.revision || old.status==='void' || old.flow!==input.flow || old.legacy)) return {error:'تغيّر السند. افتحه مجددًا من الدفتر.'};
+    if(input.editId && (!old || old.revision!==input.revision || old.flow!==input.flow || !canEdit(api,old))) return {error:'تغيّر السند. افتحه مجددًا من الدفتر.'};
     if(window.PalmPeriods?.isClosed(api,input.date)||old&&window.PalmPeriods?.isClosed(api,old.date))return {error:'الفترة المحاسبية مقفلة.'};
     const prior=old?allocations(old.lines):new Map();
     if(!old) {
@@ -114,7 +121,7 @@
       lastActor:api.employee,revision:(old?.revision||0)+1,requestId:old?.requestId || input.requestId,label:notes || lines[0].note || lines[0].accountName};
     if(old) data.cash.splice(data.cash.indexOf(old),1,row); else data.cash.unshift(row);
     applyAllocations(data,prior,next);
-    api.log(old?'تعديل سند':'تسجيل سند','سند '+row.type+' '+voucherNo(row),before,row,saveGrant[row.flow],{document:{type:row.flow,id:String(row.id),number:voucherNo(row)}});
+    api.log(old?'تعديل سند':'تسجيل سند','سند '+row.type+' '+voucherNo(row),before,row,voucherScreen(row.flow),{document:{type:row.flow,id:String(row.id),number:voucherNo(row)}});
     for(const id of new Set([...(old?.lines||[]),...lines].map(l=>l.child).filter(Boolean))) {
       const sum=lines.filter(l=>l.child===id).reduce((s,l)=>s+l.cents,0);
       api.addChildEvent(id,(old?'تعديل سند ':'سند ')+row.type,voucherNo(row)+' · '+cash(sum),'accounts');
@@ -123,7 +130,7 @@
   }
   function cancel(ctx,row,reason) {
     const {api,data}=ctx, why=text(reason);
-    if(ctx.branch!==api.branch || !can(api,'voucherCancel') || !why || why.length>200) return 'الإلغاء يحتاج صلاحية وسببًا من 1 إلى 200 حرف.';
+    if(ctx.branch!==api.branch || !canCancel(api,row) || !why || why.length>200) return 'الإلغاء يحتاج صلاحية وسببًا من 1 إلى 200 حرف.';
     if(!data.cash.includes(row) || row.status==='void' || row.legacy) return 'تعذّر إلغاء هذا السند.';
     if(window.PalmPeriods?.isClosed(api,row.date))return 'الفترة المحاسبية مقفلة.';
     const allocated=allocations(row.lines);
@@ -135,7 +142,7 @@
     const before=structuredClone(row);
     applyAllocations(data,allocated,new Map());
     Object.assign(row,{status:'void',voidReason:why,voidBy:api.employee,voidDate:api.today,revision:row.revision+1});
-    api.log('إلغاء سند',voucherNo(row),before,row,saveGrant[row.flow],{document:{type:row.flow,id:String(row.id),number:voucherNo(row)}});
+    api.log('إلغاء سند',voucherNo(row),before,row,voucherScreen(row.flow),{document:{type:row.flow,id:String(row.id),number:voucherNo(row)}});
     for(const id of new Set(row.lines.map(l=>l.child).filter(Boolean))) api.addChildEvent(id,'إلغاء سند '+row.type,voucherNo(row)+' · '+why,'accounts');
     return '';
   }
@@ -202,6 +209,7 @@
   function note(host,msg) {host.append(el('p',msg,'op-empty'));}
   function available(ctx,page) {
     const key={...saveGrant,ledger:'financeReports',reports:'financeReports',dues:'financeReports',config:'financeSettings',print:'voucherPrint'}[page];
+    if(Object.hasOwn(kind,page))return ctx.api.can(voucherScreen(page),false);
     if(page==='dues') return financeOpen(ctx.api) && ctx.api.can('accounts/dues',false) && ctx.api.can('subscriptions',false);
     return can(ctx.api,key);
   }
@@ -283,51 +291,121 @@
     if(!row || !window.PalmAccounting?.entryFor)return;
     let r;try{r=window.PalmAccounting.entryFor(ctx.api,row);}catch(e){r={none:true,reason:'تعذّر قراءة القيد'};}
     if(r.denied)return;
-    const note=el('p',null,'fin-journal-note');note.setAttribute('role','status');
-    const b=button(r.none?'القيد: لا يوجد':'القيد · '+r.number,()=>{if(r.none){note.textContent=r.reason;return;}ctx.api.go('accounting/entries/'+encodeURIComponent(r.id));},'fin-tool');
-    if(r.none)b.setAttribute('aria-disabled','true');else{b.title='القيد المحاسبي · نوع '+r.typeCode+' · رقم '+r.number;b.setAttribute('aria-label',b.title);}
-    container.append(b,note);
+    const b=tool('قيد اليومية','table',()=>ctx.api.go('accounting/entries/'+encodeURIComponent(r.id)),'fin-tool',true);
+    b.disabled=Boolean(r.none);
+    b.title=r.none?r.reason:'قيد اليومية · نوع '+r.typeCode+' · رقم '+r.number;
+    container.append(b);
   }
   function documentButtons(ctx,row,container,opts) {
     const {api}=ctx,tools=window.PalmDocumentTools;
     if(!(opts&&opts.noJournal))journalButton(ctx,row,container);
-    if(!tools || !row || !can(api,saveGrant[row.flow]))return;
-    const permission=saveGrant[row.flow];
+    if(!tools || !row || !api.can(voucherScreen(row.flow),false))return;
+    const permission=voucherScreen(row.flow);
     const descriptor={voucher:row,type:row.flow,id:String(row.id),number:voucherNo(row),branchKey:api.branchKey,currency:model(ctx.data,api).voucherPrefs.currency,
       onOfficial:()=>api.go('accounts/print/'+row.id),onThermal:()=>api.go('accounts/print/'+row.id+'/thermal')};
-    if(can(api,'voucherPrint'))container.append(button('مشاركة',()=>tools.open('share',api,{...descriptor,permission:'voucherPrint'}),'fin-tool'));
-    if(api.can('audit',false))container.append(button('رقابة المستند',()=>tools.open('audit',api,{...descriptor,permission}),'fin-tool'));
+    if(voucherAction(api,row.flow,'print') && voucherAction(api,row.flow,'share'))
+      container.append(tool('مشاركة','print',()=>tools.open('share',api,descriptor),'fin-tool',true));
+    if(voucherAction(api,row.flow,'history') && api.can('audit',false))
+      container.append(tool('الرقابة','summary',()=>tools.open('audit',api,descriptor),'fin-tool',true));
   }
-  function voucherBar(ctx,flow,existing) {
-    const {host,api,data}=ctx,bar=el('div',null,'header-slim fin-vhead'),left=el('div',null,'fin-doc'),nav=el('nav',null,'fin-nav');
-    nav.setAttribute('aria-label','التنقل في سندات '+kind[flow]);host.append(bar);bar.append(left,nav);
-    const title=el('h1',pages[flow]);title.prepend(glyph(flow));left.append(tool('حسابات الفرع','back',()=>api.go('accounts')),title,(()=>{const b=el('b',existing?(voucherType(existing)+' · '+voucherNo(existing)):'جديد','fin-num');if(existing)b.title='نوع '+voucherType(existing)+' · رقم '+voucherNo(existing);return b;})());
+  function voucherBar(ctx,flow,existing,leave=action=>action()) {
+    const {host,api,data}=ctx,bar=el('header',null,'fin-vhead'),head=el('div',null,'fin-doc'),nav=el('nav',null,'fin-nav');
+    nav.setAttribute('aria-label','التنقل في سندات '+kind[flow]);
+    const title=el('h1',pages[flow]);
+    const number=el('bdi',existing?voucherNo(existing):'—','fin-num');
+    number.setAttribute('aria-label',existing?'رقم السند '+voucherNo(existing):'سند جديد');
+    const status=existing?.status==='void'?'ملغى':existing?.reviewed===true?'مراجَع':existing?'مسجّل':'جديد';
+    const badge=el('span',status,'fin-state');badge.dataset.state=existing?.status==='void'?'void':existing?.reviewed?'reviewed':'open';
+    const identity=el('div',null,'fin-identity');identity.append(title,el('small',api.branch));
+    head.append(tool('الرجوع','back',()=>leave(()=>api.go(api.can('accounts',false)?'accounts':'areas'))),identity,badge,
+      tool('القائمة الشاملة','tools',()=>document.getElementById('menuTrigger')?.click(),'fin-tool fin-doc-menu'));
     const rows=data.cash.filter(v=>v.flow===flow).sort((a,b)=>a.no-b.no),i=existing?rows.findIndex(v=>v.id===existing.id):rows.length;
-    function open(row) {
-      const editable=can(api,saveGrant[row.flow]) && !row.legacy && row.status!=='void' && (!allocations(row.lines).size || api.can('subscriptions',false));
-      api.go('accounts/'+(editable?'edit/':'view/')+row.id);
-    }
-    for(const [key,name,index] of [['first','أول سند',0],['previous','السند السابق',i-1],['next','السند التالي',i+1],['last','آخر سند',rows.length-1]]) {
-      const control=tool(name,key,()=>open(rows[index]),'nav-chip');control.disabled=!rows[index] || rows[index]===existing;nav.append(control);
-    }
+    const open=row=>leave(()=>api.go('accounts/view/'+row.id));
+    const navButton=(name,icon,index)=>{
+      const control=tool(name,icon,()=>open(rows[index]),'nav-chip');
+      control.disabled=!rows[index] || rows[index]===existing;
+      return control;
+    };
+    nav.append(navButton('أول سند','first',0),navButton('السند السابق','previous',i-1),number,
+      navButton('السند التالي','next',i+1),navButton('آخر سند','last',rows.length-1));
     function search() {
       popup(ctx,'بحث سندات '+kind[flow],(section,d)=>{
-        const q=field(section,'بحث برقم السند أو الطرف أو المرجع',input('voucherQuery','search')),results=el('div',null,'fin-find');section.append(results);
+        const q=field(section,'رقم السند أو الطرف أو المرجع',input('voucherQuery','search')),results=el('div',null,'fin-find');section.append(results);
+        q.autofocus=true;
         function draw() {
           const key=refKey(q.value);results.replaceChildren();
-          const matches=[...rows].reverse().filter(r=>[voucherNo(r),r.no,r.date,r.reference,r.manual,...r.lines.map(l=>l.accountName)].some(x=>refKey(x).includes(key)));
-          for(const row of matches)results.append(button([voucherNo(row),row.lines[0].accountName,cash(pennies(row.amount)),row.date,row.status==='void'?'ملغى':''].filter(Boolean).join(' · '),()=>{d.close();open(row);},'fin-found'));
+          const matches=[...rows].reverse().filter(r=>[voucherNo(r),r.date,r.reference,r.manual,...r.lines.map(l=>l.accountName)].some(x=>refKey(x).includes(key)));
+          for(const row of matches) {
+            const result=button('',()=>{d.close();open(row);},'fin-found');
+            result.append(el('strong',voucherNo(row)+' · '+(row.lines[0]?.accountName || '—')),
+              el('small',[cash(pennies(row.amount)),row.date,row.status==='void'?'ملغى':''].filter(Boolean).join(' · ')));
+            results.append(result);
+          }
           if(!matches.length)note(results,'لا توجد سندات مطابقة في هذا الفرع.');
         }
         q.addEventListener('input',draw);draw();
       });
     }
-    nav.append(tool('بحث السندات (F3)','search',search,'nav-chip'));return search;
+    nav.append(tool('بحث السندات (F3)','search',search,'nav-chip fin-search'));
+    host.append(bar);bar.append(head,nav);
+    return search;
+  }
+  function actionBar(parent) {
+    const footer=el('footer',null,'footer-toolbar-pro'),actions=el('div',null,'fin-actions');
+    actions.setAttribute('role','group');actions.setAttribute('aria-label','إجراءات السند');
+    footer.append(actions);parent.append(footer);
+    return actions;
+  }
+  function cancelVoucher(ctx,row) {
+    popup(ctx,'حذف سند '+voucherNo(row),(body,d)=>{
+      body.append(el('p','يُلغى أثر السند في الخزينة والقيود ويظل محفوظًا في سجل الرقابة.'));
+      const form=el('form',null,'fin-cancel-form');body.append(form);
+      const reason=field(form,'سبب الإلغاء',input('reason'),true);reason.maxLength=200;
+      const error=alert(form);form.append(button('تأكيد الإلغاء',null,'op-secondary','submit'));
+      form.addEventListener('submit',e=>{
+        e.preventDefault();if(!form.reportValidity())return;
+        const message=cancel(ctx,row,reason.value);
+        if(message){error(message);return;}
+        d.close();ctx.api.go('accounts/view/'+row.id);
+      });
+    });
+  }
+  function reviewVoucher(ctx,row,control) {
+    const {api}=ctx,review=row.reviewed!==true,label=review?'مراجعة':'إلغاء المراجعة';
+    popup(ctx,label+' سند '+voucherNo(row),(body,d)=>{
+      body.append(el('p',review?'بعد المراجعة يلزم إلغاؤها قبل تعديل السند أو حذفه.':'بعد إلغاء المراجعة يقدر الموظف المصرّح له يعدّل السند.'));
+      const error=alert(body);
+      const confirm=button(label,async()=>{
+        if(ctx.branch!==api.branch || !voucherAction(api,row.flow,review?'review':'unreview'))return;
+        confirm.disabled=true;control.disabled=true;
+        try {
+          await window.PalmStore.reviewVoucher(api.branchKey,row.id,row.revision,review);
+          row.reviewed=review;row.revision++;
+          d.close();
+          if(ctx.host.isConnected && ctx.branch===api.branch)api.refresh();
+        } catch(e) {
+          const message=String(e?.message || '');
+          error(message==='pending_changes'?'استنى لحد ما التغييرات الحالية تتم مزامنتها وأعد المحاولة.':
+            message.includes('stale_voucher')?'السند اتغيّر. حدّث الصفحة قبل إعادة المحاولة.':'تعذّر تنفيذ الإجراء. راجع الاتصال وصلاحية الإجراء.');
+          confirm.disabled=false;control.disabled=false;
+        }
+      },'op-primary');
+      body.append(confirm);
+    });
   }
   function voucherForm(ctx,flow,existing,subscription) {
     const {api,data,host}=ctx,f=model(data,api),prefs=f.voucherPrefs;
     const pools={boxes:f.boxes.filter(x=>x.active),methods:f.methods.filter(x=>x.active),accounts:accounts(f,api).filter(x=>x.active)};
-    host.classList.add('fin-voucher',flow);host.replaceChildren();const search=voucherBar(ctx,flow,existing);
+    host.classList.add('fin-voucher',flow);host.replaceChildren();
+    let hasChanges=()=>false;
+    const leave=action=>{
+      if(!hasChanges()){action();return;}
+      popup(ctx,'تغييرات غير محفوظة',(body,d)=>{
+        body.append(el('p','لو خرجت من السند، التغييرات اللي ما اتحفظتش هتضيع.'),
+          button('متابعة بدون حفظ',()=>{d.close();action();},'op-primary'));
+      });
+    };
+    const search=voucherBar(ctx,flow,existing,leave);
     if(Object.values(pools).some(list=>!list.length)){note(host,'يلزم تعريف خزينة وطريقة دفع وحساب متاح في إعدادات المالية.');return;}
     const title=kind[flow],opts=list=>list.map(x=>[x.id,x.name]),form=el('form',null,'fin-form');form.noValidate=true;
     form.setAttribute('aria-label',pages[flow]);host.append(form);
@@ -442,21 +520,22 @@
     account.addEventListener('change',()=>setParty());plan.addEventListener('change',totals);amount.addEventListener('input',totals);box.addEventListener('change',totals);date.addEventListener('change',totals);
     const initial=existing?.lines || (subscription?[{account:childKey(subscription.child),subscription:subscription.id,cents:pennies(subscription.total)-pennies(subscription.paid),note:subscription.plan}]:[]);
     if(multi)lines.push(...initial.map(l=>({...l})));fill(multi?{}:initial[0]);drawLines();
-    const footer=el('div',null,'footer-toolbar-pro');form.append(footer);
-    const save=tool('حفظ السند','save',null,'fin-save',true);save.type='submit';
+    const snapshot=()=>JSON.stringify([multi,editing,lines,Array.from(new FormData(form)),negative.checked]);
+    const baseline=snapshot();
+    hasChanges=()=>snapshot()!==baseline;
+    const footer=actionBar(form);
+    const save=tool(existing?'حفظ التعديل':'حفظ','save',null,'fin-save',true);save.type='submit';
     const newOne=()=>api.go('accounts/'+flow);
-    const reset=()=>{if(!account.value && !amount.value && !lines.length && !reference.value && !manual.value && !notes.value && !memo.value){newOne();return;}
-      popup(ctx,'فتح سند جديد',(body,d)=>{body.append(el('p','فتح سند جديد يغلق البيانات الحالية.'),button('فتح سند جديد',()=>{d.close();newOne();},'op-primary'));});};
+    const reset=()=>leave(existing?()=>api.go('accounts/view/'+existing.id):newOne);
     const saveNew=tool('حفظ وجديد','saveNew',null,'fin-tool fin-save-new',true);saveNew.type='submit';saveNew.value='new';
     function toolsMenu(){popup(ctx,'الأدوات والخيارات',(body,d)=>{
       const grid=el('div',null,'fin-tools-grid');body.append(grid);
-      for(const [name,icon,action] of [[mode.lastChild.textContent,'mode',toggleMode],['تفاصيل إضافية','tools',()=>{more.open=!more.open;}],['حفظ وجديد','saveNew',()=>form.requestSubmit(saveNew)],['اتصال بالطرف','contact',()=>brief(true)],['ملخص الحساب','summary',()=>brief()],['بحث المستندات','search',search]])grid.append(tool(name,icon,()=>{d.close();action();},'fin-tool-tile',true));
+      for(const [name,icon,action] of [[mode.lastChild.textContent,'mode',toggleMode],['تفاصيل إضافية','tools',()=>{more.open=!more.open;}],['اتصال بالطرف','contact',()=>brief(true)],['ملخص الحساب','summary',()=>brief()],['بحث المستندات','search',search]])grid.append(tool(name,icon,()=>{d.close();action();},'fin-tool-tile',true));
     });}
-    footer.append(save,tool('الأدوات والخيارات','tools',toolsMenu),saveNew);
-    if(existing && can(api,'voucherPrint'))footer.append(tool('طباعة السند','print',()=>api.go('accounts/print/'+existing.id)));
-    if(existing && can(api,'voucherCancel'))footer.append(tool('إلغاء السند','void',()=>api.go('accounts/view/'+existing.id)));
-    documentButtons(ctx,existing,footer);
-    footer.append(tool('سند جديد (F2)','new',reset));
+    footer.append(save);
+    if(voucherAction(api,flow,'save'))footer.append(saveNew);
+    if(existing)footer.append(tool('رجوع للسند','back',reset,'fin-tool',true));
+    footer.append(tool('الأدوات','tools',toolsMenu,'fin-tool',true));
     form.addEventListener('keydown',e=>{if(e.key==='F2'){e.preventDefault();reset();}if(e.key==='F3'){e.preventDefault();search();}});
     form.addEventListener('submit',event=>{
       event.preventDefault();if(!form.isConnected || save.disabled)return;
@@ -466,13 +545,21 @@
       const result=post(ctx,{flow,requestId,editId:existing?.id,revision:existing?.revision,date:date.value,box:box.value,method:method.value,reference:reference.value,manual:manual.value,notes:notes.value,confirmNegative:negative.checked,lines:multi?lines:[draft()]});
       if(result.error){error(result.error);return;}
       save.disabled=true;saveNew.disabled=true;
-      if(event.submitter===saveNew)newOne();else api.go('accounts/edit/'+result.voucher.id);
+      if(event.submitter===saveNew && voucherAction(api,flow,'save'))newOne();else api.go('accounts/view/'+result.voucher.id);
     });
   }
 
-  function paper(ctx,row) {
+  function paper(ctx,row,official) {
     const sheet=el('article',null,'fin-paper');ctx.host.append(sheet);
-    sheet.append(el('h2','بالم كيدز · '+row.branch),el('h3','سند '+row.type+' · نوع '+voucherType(row)+' · رقم '+voucherNo(row)));
+    const words=row.amountWords || tafqeet(pennies(row.amount),model(ctx.data,ctx.api).voucherPrefs);
+    if(official) {
+      sheet.append(el('h2','بالم كيدز · '+row.branch),el('h3','سند '+row.type+' · نوع '+voucherType(row)+' · رقم '+voucherNo(row)));
+    } else {
+      sheet.classList.add('fin-voucher-summary');
+      const total=el('div',null,'total-display-compact'),amount=el('div',null,'fin-total-amount');
+      amount.append(el('span','إجمالي ال'+row.type),el('strong',number.format(row.amount),'big-financial-num'),el('small','ج.م'));
+      total.append(amount,el('p',words,'fin-words'));sheet.append(total);
+    }
     if(row.status==='void') sheet.append(el('p','ملغى · '+row.voidDate+' · '+row.voidBy+' · '+row.voidReason,'fin-void'));
     facts(sheet,[['التاريخ',row.date],['الخزينة',row.boxName],['طريقة الدفع',row.methodName],['الموظف',row.actor],
       ...(row.reference?[['مرجع الدفع',row.reference]]:[]),...(row.manual?[['الإيصال اليدوي',row.manual]]:[]),...(row.notes?[['الملاحظات',row.notes]]:[])]);
@@ -484,52 +571,60 @@
       for(const part of [line.note,line.subscriptionName].filter(Boolean)) cell.append(el('small',part));
       tr.insertCell().textContent=cash(line.cents);
     }
-    const total=table.createTFoot().insertRow();total.append(el('th','الإجمالي'),el('td',cash(pennies(row.amount))));sheet.append(table);
-    sheet.append(el('p',row.amountWords || tafqeet(pennies(row.amount),model(ctx.data,ctx.api).voucherPrefs)));
-    const sig=el('div',null,'fin-sign');sig.append(el('span',row.flow==='receipt'?'توقيع المسلّم':'توقيع المستلم'),el('span','أمين الخزينة'));sheet.append(sig);
+    sheet.append(table);
+    if(official) {
+      const total=table.createTFoot().insertRow();total.append(el('th','الإجمالي'),el('td',cash(pennies(row.amount))));
+      sheet.append(el('p',words));
+      const signatures=el('div',null,'fin-sign');
+      signatures.append(el('span',row.flow==='receipt'?'توقيع المسلّم':'توقيع المستلم'),el('span','أمين الخزينة'));sheet.append(signatures);
+    }
     return sheet;
   }
   function print(ctx,label,row=null) {
-    if(ctx.branch!==ctx.api.branch || !can(ctx.api,'voucherPrint')) return;
-    ctx.api.log('طباعة',label,'','معاينة الطباعة',row?saveGrant[row.flow]:'financeReports',row?{document:{type:row.flow,id:String(row.id),number:voucherNo(row)}}:undefined);window.print();
+    if(ctx.branch!==ctx.api.branch || !(row?voucherAction(ctx.api,row.flow,'print'):can(ctx.api,'voucherPrint'))) return;
+    ctx.api.log('طباعة',label,'','معاينة الطباعة',row?voucherScreen(row.flow):'financeReports',row?{document:{type:row.flow,id:String(row.id),number:voucherNo(row)}}:undefined);window.print();
   }
   function detail(ctx,row,printOnly=false,thermal=false) {
     const {host,api}=ctx;
     let controls=null,paperSize=null;
     if(!printOnly) {
-      const links=el('div',null,'fin-links');host.append(links);
-      if(can(api,'voucherPrint')) links.append(link(ctx,'معاينة الطباعة','print/'+row.id));
-      if(row.status!=='void' && !row.legacy && can(api,saveGrant[row.flow])) links.append(link(ctx,'تعديل السند','edit/'+row.id));
-      if(available(ctx,'ledger')) links.append(link(ctx,'دفتر السندات','ledger'));
-      documentButtons(ctx,row,links);
+      host.classList.add('fin-voucher',row.flow);host.replaceChildren();
+      const search=voucherBar(ctx,row.flow,row);
+      host.addEventListener('keydown',e=>{if(e.key==='F3'){e.preventDefault();search();}});
+      controls=actionBar(host);
+      if(canEdit(api,row))controls.append(tool('تعديل','save',()=>api.go('accounts/edit/'+row.id),'fin-save',true));
+      const reviewAction=row.reviewed===true?'unreview':'review';
+      if(!row.legacy && row.status!=='void' && !window.PalmPeriods?.isClosed(api,row.date) && voucherAction(api,row.flow,reviewAction)){
+        const review=tool(row.reviewed===true?'إلغاء المراجعة':'مراجعة','summary',()=>reviewVoucher(ctx,row,review),'fin-tool fin-review',true);
+        controls.append(review);
+      }
+      if(canCancel(api,row))controls.append(tool('حذف','void',()=>cancelVoucher(ctx,row),'fin-tool fin-delete',true));
+      documentButtons(ctx,row,controls);
+      if(voucherAction(api,row.flow,'print'))controls.append(tool('طباعة','print',()=>api.go('accounts/print/'+row.id),'fin-tool',true));
+      if(voucherAction(api,row.flow,'save'))controls.append(tool('سند جديد','new',()=>api.go(voucherScreen(row.flow)),'fin-tool',true));
+      controls.parentElement.hidden=!controls.children.length;
     } else {
       controls=el('div',null,'fin-print-tools');host.append(controls);
       controls.append(button('طباعة السند أو حفظ PDF',()=>print(ctx,'سند '+row.type+' '+voucherNo(row),row),'op-primary'));
       paperSize=field(controls,'تنسيق الورق',choices('paperSize',[['page','مستند A4'],['receipt','إيصال 80 mm']]));
     }
-    const sheet=paper(ctx,row);
-    if(controls) {
+    const sheet=paper(ctx,row,printOnly);
+    if(printOnly) {
       if(thermal){paperSize.value='receipt';sheet.classList.add('fin-thermal');}
       paperSize.addEventListener('change',()=>sheet.classList.toggle('fin-thermal',paperSize.value==='receipt'));
       const message=[pages[row.flow]+' '+voucherNo(row),row.branch+' · '+row.date,...row.lines.map(l=>[l.accountName,l.note,cash(l.cents)].filter(Boolean).join(' · ')),'الإجمالي '+cash(pennies(row.amount)),row.status==='void'?'سند ملغى':''].filter(Boolean).join('\n');
       const status=el('div',null,'fin-share-status');status.setAttribute('role','status');
       controls.append(button('نسخ نص الإشعار',async()=>{
-        if(ctx.branch!==api.branch || !can(api,'voucherPrint'))return;
+        if(ctx.branch!==api.branch || !voucherAction(api,row.flow,'print'))return;
         try {await navigator.clipboard.writeText(message);status.textContent='تم نسخ نص الإشعار.';}
         catch {const copy=el('textarea');copy.readOnly=true;copy.value=message;copy.setAttribute('aria-label','نص الإشعار للنسخ اليدوي');status.replaceChildren(copy);copy.select();}
       }));
       if(typeof navigator.share==='function') controls.append(button('مشاركة نص الإشعار',async()=>{
-        if(ctx.branch!==api.branch || !can(api,'voucherPrint'))return;
+        if(ctx.branch!==api.branch || !voucherAction(api,row.flow,'print'))return;
         try {await navigator.share({title:pages[row.flow]+' '+voucherNo(row),text:message});status.textContent='اكتملت المشاركة.';}
         catch(error){if(error.name!=='AbortError')status.textContent='تعذرت المشاركة على هذا الجهاز. يمكنك نسخ نص الإشعار.';}
       }));
       controls.append(status);
-    }
-    if(!printOnly && !row.legacy && row.status!=='void' && can(api,'voucherCancel')) {
-      const group=disclosure(host,'إلغاء السند'),form=el('form',null,'fin-grid');group.append(form);
-      const reason=field(form,'سبب الإلغاء',input('reason'),true);reason.maxLength=200;
-      const error=alert(form);form.append(button('تأكيد إلغاء السند',null,'op-secondary','submit'));
-      form.addEventListener('submit',e=>{e.preventDefault();if(!form.isConnected || !form.reportValidity())return;const msg=cancel(ctx,row,reason.value);if(msg)error(msg);else api.refresh();});
     }
   }
   function uniqueChoices(items) {return Array.from(new Map(items).entries());}
@@ -659,8 +754,9 @@
     if(!page){home(ctx);return;}
     wrapper.append(link(ctx,'حسابات الفرع','', 'fin-back'));
     if(page==='view' || page==='edit' || page==='print') {
-      if(!row || !((can(api,'financeReports') || can(api,saveGrant[row.flow]))) || (page==='print' && !available(ctx,'print')) ||
-        (page==='edit' && (!can(api,saveGrant[row.flow]) || row.legacy || row.status==='void' || (allocations(row.lines).size && !api.can('subscriptions',false))))) {deny();return;}
+      if(!row || !api.can(voucherScreen(row.flow),false) || (page==='print' && !voucherAction(api,row.flow,'print')) ||
+        (page==='edit' && !canEdit(api,row))) {deny();return;}
+      wrapper.classList.toggle('fin-no-print',!voucherAction(api,row.flow,'print'));
       if(page==='edit') voucherForm(ctx,row.flow,row);else detail(ctx,row,page==='print',extra==='thermal');
       return;
     }
@@ -668,6 +764,12 @@
     if(Object.hasOwn(kind,page)) {
       const plan=id && page==='receipt' && api.can('subscriptions',false)?data.subscriptions.find(p=>p.id===id && pennies(p.paid)<pennies(p.total)):null;
       if(id && !plan) {deny();return;}
+      if(!voucherAction(api,page,'save')){
+        if(id){deny();return;}
+        const latest=data.cash.filter(row=>row.flow===page).sort((a,b)=>b.no-a.no)[0];
+        if(latest){detail(ctx,latest);return;}
+        wrapper.classList.add('fin-voucher',page);wrapper.replaceChildren();voucherBar(ctx,page,null);note(wrapper,'لا توجد سندات في هذا الفرع.');return;
+      }
       voucherForm(ctx,page,null,plan);return;
     }
     if(id){deny();return;}

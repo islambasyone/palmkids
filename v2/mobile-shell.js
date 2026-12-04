@@ -239,6 +239,7 @@
       return grants.accounts && grants[grant];
     }
     if (key==="staff/payroll") return grants.staff && grants.staffPayroll;
+    if (key==="accounts/receipt" || key==="accounts/payment") return true;
     if (Object.hasOwn(financeRoutes,key)) return grants.accounts && grants[financeRoutes[key]] && (key!=="accounts/dues" || grants.subscriptions);
     if (organizationOnly.includes(key) && state.profile!=="supervisor") return false;
     return Object.hasOwn(grants,permission(key)) ? grants[permission(key)] : fallback;

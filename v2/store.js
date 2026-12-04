@@ -474,8 +474,33 @@
     })();
     return unitsBusy[branch];
   }
+  async function reviewVoucher(branch, id, revision, review) {
+    if (!sb || !ctx || offlineMode || frozen || busy) throw new Error("pending_changes");
+    await sync();
+    if (frozen || cache.dirty[branch]) throw new Error("pending_changes");
+    var result = await sb.rpc("pk_review_cash_voucher", {
+      p_branch: branch, p_id: String(id), p_revision: revision, p_review: review
+    });
+    if (result.error) throw result.error;
+    var branchData = cache.state?.data?.[branch];
+    var moduleKey = "operations-v2:" + ctx.branches.find(function (b) { return b.id === branch; })?.name;
+    var voucher = branchData?.modules?.[moduleKey]?.data?.cash?.find(function (row) { return String(row.id) === String(id); });
+    if (voucher && voucher.revision === revision && !cache.dirty[branch]) {
+      voucher.reviewed = review;
+      voucher.revision = revision + 1;
+      cache.versions[branch] = result.data;
+      lastSent[branch] = stable(branchData);
+      delete units[branch];
+      writeCache();
+    }
+  }
+  async function voucherHistory(branch, screen, id) {
+    var result = await sb.rpc("pk_voucher_review_history", { p_branch: branch, p_screen: screen, p_id: String(id) });
+    if (result.error) throw result.error;
+    return result.data || [];
+  }
   window.PalmStore = { stampOf: stampOf, branches: branchesList, me: me, allows: allows, canAdmin: canAdmin, load: load, save: save, exportJson: exportJson, importJson: importJson, mode: function () { return "cloud"; }, restoreAndSync: function () { return sync(); }, readUnits: readUnits, refreshUnits: refreshUnits,
-    storageUpload: storageUpload, storageSigned: storageSigned, storageRemove: storageRemove, documentFile: documentFile };
+    storageUpload: storageUpload, storageSigned: storageSigned, storageRemove: storageRemove, documentFile: documentFile, reviewVoucher: reviewVoucher, voucherHistory: voucherHistory };
 
   /* ---------- backup buttons in the existing settings dialog ---------- */
   function ui() {
@@ -595,7 +620,7 @@
       }
     }
     var o2 = document.getElementById("pk-auth"); if (o2) o2.remove();
-    await loadScript("mobile-shell.js?v=0.9.12");
+    await loadScript("mobile-shell.js?v=0.9.13");
     await loadScript("searchable-select.js?v=0.9.0");
     try { ui(); } catch (e) { try { safe.setItem("palmkids.lastError", JSON.stringify({ at: new Date().toISOString(), phase: "ui", message: String(e && e.message), stack: String(e && e.stack).slice(0, 600) })); } catch (x) {} console.error("PalmKids ui", e); }
     var pendingConflicts = Object.keys(cache.conflicts || {}).length + Object.keys(cache.gconflicts || {}).length;
