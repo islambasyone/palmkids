@@ -507,3 +507,20 @@
   3 present, 15 movement rows and 12 children, save refused, no page errors. An offline edit stayed on the device,
   nothing reached the server after the network came back, and tapping the chip saved it (version 17 to 18). Zuhur
   was then restored (version 17, audit 14 rows).
+
+## Launch-readiness pass: reception's day (2026-12-04)
+
+Walked a new reception account on zuhur on mobile (account deleted afterwards). Found and fixed, all on the live build:
+- Receipt, voucher view/print and dues did not open. The shell and `finance.js` required the `accounts` overview grant,
+  which reception does not hold (it holds `accounts/receipt` and `accounts/dues`). Sub-screens now open on their own
+  grant; the overview stays closed to reception.
+- The receipt form crashed on a cleared treasury settings object, and posting crashed on an empty `accounting` object.
+  `schema-v25.sql`: the treasury settings stay for any account that views a finance sub-screen, and `accounting`
+  keeps its shape with no rows for accounts without an accounting screen.
+- A saved receipt would have been dropped by the v22 merge, because vouchers were tied to `accounts`.
+  `schema-v24.sql`: vouchers follow `accounts/receipt` and `accounts/payment`; a voucher writer may only move the
+  voucher counters forward inside the treasury settings.
+- Live check: a receipt of 123 saved as type 32, number 3, voucher table and document in step, chart of accounts intact,
+  view and print open. A child arrival saved to the document and the events table. Both test rows were removed and
+  zuhur restored (version 17, 3 vouchers, 15 events, audit 14, fidelity identical).
+- The save chip now disappears 2.5 seconds after a successful save; it covered the signature line on a voucher.
