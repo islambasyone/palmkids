@@ -15,7 +15,7 @@
     removeItem: function (k) { try { if (local) local.removeItem(k); } catch (e) {} delete mem[k]; }
   };
   var sb = null, uid = null, ctx = null, cacheKey = null;
-  var cache = { state: null, versions: {}, gversions: {}, dirty: {}, gdirty: {}, conflicts: {}, gconflicts: {}, grants: {}, ctx: null };
+  var cache = { state: null, versions: {}, gversions: {}, dirty: {}, gdirty: {}, conflicts: {}, gconflicts: {}, grants: {}, ctx: null, readonly: {} };
   var lastSent = {}, timer = null, busy = false, frozen = false, status = "off";
   // Read model (#22): the split tables, in the document's own shape, per branch. Screens prefer this over
   // the document so field-level security applies; the document stays the write source.
@@ -179,6 +179,18 @@
       // back and bump its version for everyone else.
       lastSent[r.branch_id] = stable(r.doc);
     });
+    // Branches the account may read but not write come back with no document row: the server sends the
+    // composed version instead, which already carries only the screens that account may open.
+    var missing = ctx.branches.filter(function (b) { return !d.data.some(function (r) { return r.branch_id === b.id; }); });
+    for (var mi = 0; mi < missing.length; mi++) {
+      var mb = missing[mi].id;
+      try {
+        var rb = await sb.rpc("pk_read_branch", { p_branch: mb });
+        if (!rb.error && rb.data && rb.data.children) {
+          st.data[mb] = rb.data; cache.versions[mb] = 0; cache.readonly[mb] = true;
+        }
+      } catch (e) { /* stay empty; the screen will show nothing rather than someone else's data */ }
+    }
     g.data.forEach(function (r) {
       if (cache.gdirty[r.key] && cache.gversions[r.key] === r.version) return;
       if (cache.gdirty[r.key] && cache.gversions[r.key] !== r.version) cache.gconflicts[r.key] = { value: st[r.key], base: cache.gversions[r.key] || 0, at: new Date().toISOString() };
@@ -201,7 +213,7 @@
     try {
       for (var i = 0; i < ctx.branches.length; i++) {
         var b = ctx.branches[i].id, doc = st.data && st.data[b];
-        if (!doc) continue;
+        if (!doc || cache.readonly[b]) continue;
         var s = stable(doc);
         if (lastSent[b] === s && !cache.dirty[b]) continue;
         if (lastSent[b] === s) continue;
@@ -329,7 +341,7 @@
     var prev = cache.state || {};
     cache.state = st;
     if (ctx) {
-      ctx.branches.forEach(function (b) { if (st.data && st.data[b.id] && stable(st.data[b.id]) !== lastSent[b.id]) cache.dirty[b.id] = true; });
+      ctx.branches.forEach(function (b) { if (cache.readonly[b.id]) return; if (st.data && st.data[b.id] && stable(st.data[b.id]) !== lastSent[b.id]) cache.dirty[b.id] = true; });
       GKEYS.forEach(function (k) { if (st[k] != null && stable(st[k]) !== lastSent["g:" + k]) cache.gdirty[k] = true; });
     }
     writeCache(); scheduleSync();
