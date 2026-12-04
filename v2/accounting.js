@@ -342,9 +342,15 @@
       const totals=Array(6).fill(0);out.rows=visible.map(t=>{const v=figures(t);v.forEach((n,i)=>totals[i]+=n);return [acctLink(t.a),...v.map(fmt)];});
       if(visible.length)out.rows.push(['الإجمالي',...totals.map(fmt)]);out.metrics=[total('فرق أول المدة',totals[0]-totals[1]),total('فرق الحركة',totals[2]-totals[3]),total('فرق الأرصدة',totals[4]-totals[5])];
     } else if(slug==='balance-sheet') {
-      const signedType=k=>sumSet(turn.filter(t=>t.a.type===k),t=>debitSide(k)?t.end:-t.end);
-      const assets=signedType('asset'),liability=signedType('liability'),equity=signedType('equity'),profit=signedType('revenue')-signedType('expense');
-      out.columns=['التصنيف','الحساب','الرصيد'];out.rows=turn.filter(t=>['asset','liability','equity'].includes(t.a.type)&&(zero||t.end)).map(t=>[kinds[t.a.type],acctLink(t.a),fmt(debitSide(t.a.type)?t.end:-t.end)]);
+      // Presentation by the sign of each balance: a credit balance on an asset account (e.g. a family that paid in advance)
+      // is a liability to that family, and a debit balance on a liability account is an asset. Nothing is netted away.
+      const side=t=>{const natural=debitSide(t.a.type)?t.end:-t.end;if(!['asset','liability'].includes(t.a.type))return {k:t.a.type,v:natural,moved:false};
+        if(natural<0)return {k:t.a.type==='asset'?'liability':'asset',v:-natural,moved:true};return {k:t.a.type,v:natural,moved:false};};
+      const sides=turn.map(t=>({t,...side(t)})),sumK=k=>sumSet(sides.filter(x=>x.k===k),x=>x.v);
+      const assets=sumK('asset'),liability=sumK('liability'),equity=sumK('equity'),profit=sumSet(turn.filter(t=>t.a.type==='revenue'),t=>-t.end)-sumSet(turn.filter(t=>t.a.type==='expense'),t=>t.end);
+      const movedNote=x=>x.moved?(x.k==='liability'?' (رصيد دائن: مستحق للجهة، أُدرج ضمن الالتزامات)':' (رصيد مدين: مستحق على الجهة، أُدرج ضمن الأصول)'):'';
+      const order={asset:0,liability:1,equity:2};
+      out.columns=['التصنيف','الحساب','الرصيد'];out.rows=sides.filter(x=>['asset','liability','equity'].includes(x.k)&&(zero||x.t.end)).sort((p,q)=>order[p.k]-order[q.k]).map(x=>[kinds[x.k]+movedNote(x),acctLink(x.t.a),fmt(x.v)]);
       out.rows.push(['حقوق الملكية','نتيجة النشاط المتراكمة حتى التاريخ',fmt(profit)]);out.metrics=[total('الأصول',assets),total('الالتزامات',liability),total('الملكية شاملة نتيجة النشاط',equity+profit),total('فرق المركز المالي',assets-liability-equity-profit)];
     } else if(slug==='income-statement') {
       const operations=turnover({...ctx,entries:ctx.entries.filter(e=>e.type!=='closing')},from,to);
