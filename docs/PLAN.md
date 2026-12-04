@@ -328,6 +328,10 @@
   - التطبيق نفسه: مدير فرع على الزهور دخل، شاشة حضور الأطفال عرضت 12 ملفاً، «تم الحفظ» ظهر، بدون أي خطأ،
     والفرع الوحيد اللي وصله في الذاكرة هو الزهور.
   - trigger الحفظ اتجرب بتحديث مستند فرع النخيل جوّه transaction وتراجع: 10 أطفال/60 حدث/3 موظفين/3 سندات.
+- `pk_read_units(branch)` wraps the four in one round trip, so a phone reads a branch's read model in a
+  single request; each unit keeps its own check, so a unit the caller cannot see comes back empty. Live check:
+  the four units came back identical to the document (12 أطفال، 15 حدثاً، 3 موظفين، 3 سندات)، وفرع تاني رجع
+  أصفار.
 - الباقي في #22: تحويل الشاشات تقرأ من `pk_read_*` بدل المستند، وبعدها تقييد قراءة المستند نفسه.
 
 ## Receipt PDF page size (2026-12-04)
