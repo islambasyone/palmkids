@@ -490,3 +490,20 @@
   forged audit row was ignored. Zuhur was then restored byte for byte (version back to 17).
 - The owner's composed document is 20,074 bytes with the chart, the treasury and the team intact, checked through
   the function with his id since his account has no password in the sandbox.
+
+## Offline shell (2026-12-04)
+
+- `v2/sw.js` caches the app files only (shell, scripts, styles, icon); the page registers it. Navigation is
+  network first with a 5 second limit, everything else serves the cached copy and refreshes it. Supabase calls are
+  never cached and the worker never queues or replays a request.
+- `store.js`: with no network the app opens from the last data saved on the device, read only. Write actions are
+  refused (`allows` returns false for them), nothing is saved or synced, and the chip says
+  «غير متصل: عرض آخر بيانات محفوظة فقط، التعديل متوقف». It needs a previous sign-in on that device.
+- Back online, the chip changes to «عاد الاتصال: اضغط للتحديث» and reloads on tap.
+- A session that loses the network after loading keeps its edits on the device and shows «تعديلاتك لم تُرفع بعد،
+  اضغط لرفعها». Nothing is uploaded when the network returns until the user taps (the old 15 second retry and the
+  online-event sync are gone).
+- Live check on mobile with a temporary branch manager (deleted afterwards): 32 files cached, offline load showed
+  3 present, 15 movement rows and 12 children, save refused, no page errors. An offline edit stayed on the device,
+  nothing reached the server after the network came back, and tapping the chip saved it (version 17 to 18). Zuhur
+  was then restored (version 17, audit 14 rows).
