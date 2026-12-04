@@ -308,6 +308,12 @@
     details.append(rows);
     host.append(details);
     if (!api.authorized("editChild")) return;
+    // The list can come from the split tables, which mask what this account may not see. Editing a masked row
+    // would save the mask back over the real value, so the form stays closed until the fields are visible.
+    if (String(child.guardian || "").trim() === "—") {
+      details.append(element("p", "الحقول الحساسة في الملف مخفية عن حسابك، فالتعديل من هنا مقفول. تحتاج صلاحية عرض البيانات الحساسة على شاشة الأطفال.", "note"));
+      return;
+    }
     const edit = panel("تعديل بيانات الطفل");
     const name = input("text", child.name, true);
     const guardian = input("text", child.guardian || "", true);

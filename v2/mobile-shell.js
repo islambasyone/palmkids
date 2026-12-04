@@ -372,9 +372,13 @@
   }
   function updateChild(id,values) {
     const child=current().children.find(item=>item.id===id);
-    if (!can("editChild") || !act("children","edit") || !child || !clean(values.name) || !clean(values.guardian) || !validBirth(values.birthDate,child.admissionDate)) return false;
+    // A masked guardian is not the real value; writing it back would erase what the branch stored.
+    const masked=String(values.guardian ?? "").trim()==="—";
+    if (!can("editChild") || !act("children","edit") || !child || !clean(values.name) ||
+        (!masked && !clean(values.guardian)) || (!masked && !validBirth(values.birthDate,child.admissionDate))) return false;
     const before=structuredClone(child);
-    Object.assign(child,{name:clean(values.name),guardian:clean(values.guardian),birthDate:values.birthDate || ""});
+    child.name=clean(values.name);
+    if (!masked) Object.assign(child,{guardian:clean(values.guardian),birthDate:values.birthDate || ""});
     event(child,"profile","تحديث بيانات ملف الطفل",{date:today,time:currentTime()});
     log("تعديل بيانات طفل",child.name,before,child);
     return true;
