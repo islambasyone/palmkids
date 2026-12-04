@@ -395,7 +395,7 @@
       if (!["services","appointments","subscriptions"].some(key=>can(key,false))) return [];
       return state.organizationServices.items.map(service=>({...service}));
     },
-    authorized:key=>can(key), get profile(){return state.profile;},get employee(){return staff();},
+    authorized:key=>can(key), canWrite:key=>{const screen=Object.hasOwn(ACTION_MAP,key)?ACTION_MAP[key][0]:key;if(!Object.hasOwn(ACTION_MAP,key)&&!SCREEN_SET.has(key))return true;return ["save","edit","delete","review","unreview","approve","unapprove","assign","import","restore","cancel","attach","lock"].some(x=>act(screen,x));}, get profile(){return state.profile;},get employee(){return staff();},
     previewProfile:id=>Object.keys(profileEmployeeFiles).find(profile=>profileEmployeeFiles[profile].branch===state.branch && profileEmployeeFiles[profile].id===id),
     get employeeFileId(){
       const file=profileEmployeeFiles[state.profile];

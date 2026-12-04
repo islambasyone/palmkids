@@ -29,6 +29,8 @@
   const childName = (api,id) => children(api).find(child => String(child.id)===String(id))?.name || 'طفل غير متاح';
   const staffName = api => typeof api.employee==='string' ? api.employee : api.employee?.name || api.profile?.name || 'موظف الفرع';
   const allowed = (api,action,fallback=true) => api.can ? Boolean(api.can(action,fallback)) : fallback;
+  // seeing a screen is not the same as changing it: a save needs one of the write grants on that screen
+  const writable = (api,action) => allowed(api,action) && (api.canWrite ? Boolean(api.canWrite(action)) : true);
   function teamNames(api) {
     const shared=window.PalmTeam?.staffNames?.(api);
     return Array.isArray(shared)?shared:[staffName(api)];
@@ -130,6 +132,10 @@
     const disclosure=el('details',null,'op-editor');
     const summary=el('summary',title),form=el('form',null,'op-form');
     disclosure.append(summary,form);host.append(disclosure);
+    if(!writable(ctx.api,settings.permission || ctx.route)) queueMicrotask(()=>{
+      form.querySelectorAll('button[type=submit]').forEach(b=>{b.disabled=true;});
+      form.prepend(el('p','حسابك للعرض فقط على هذه الشاشة، فلا يمكن الحفظ.','muted'));
+    });
     const controls={};
     for(const spec of fields) {
       const label=el('label',null,'op-field');
@@ -156,7 +162,7 @@
     const showError=message => {error.hidden=false;error.textContent=message;};
     form.addEventListener('submit',event => {
       event.preventDefault();
-      if(!allowed(ctx.api,settings.permission || ctx.route)) return showError('صلاحية هذه العملية غير متاحة للحساب الحالي.');
+      if(!writable(ctx.api,settings.permission || ctx.route)) return showError('صلاحية هذه العملية غير متاحة للحساب الحالي.');
       if(!form.reportValidity()) return;
       const values={};
       for(const spec of fields){
@@ -312,11 +318,13 @@
     render(ctx.route,ctx.root,ctx.api,message);
   }
   function nextStep(ctx,label,run,permission=ctx.route) {
-    return button(label,() => {
-      if(!allowed(ctx.api,permission)) return redraw(ctx,'صلاحية هذه العملية غير متاحة.');
+    const b=button(label,() => {
+      if(!writable(ctx.api,permission)) return redraw(ctx,'صلاحية هذه العملية غير متاحة.');
       const message=run();
       redraw(ctx,message || 'تم تسجيل العملية.');
     });
+    if(!writable(ctx.api,permission)) {b.disabled=true;b.title='حسابك للعرض فقط على هذه الشاشة';}
+    return b;
   }
   function conflict(data,v,allocating=false) {
     if(v.start>=v.end) return 'وقت النهاية لازم يكون بعد وقت البداية.';
