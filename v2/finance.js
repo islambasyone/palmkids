@@ -284,8 +284,8 @@
     let r;try{r=window.PalmAccounting.entryFor(ctx.api,row);}catch(e){r={none:true,reason:'تعذّر قراءة القيد'};}
     if(r.denied)return;
     const note=el('p',null,'fin-journal-note');note.setAttribute('role','status');
-    const b=button(r.none?'القيد: لا يوجد':'القيد المحاسبي · نوع '+r.typeCode+' · رقم '+r.number,()=>{if(r.none){note.textContent=r.reason;return;}ctx.api.go('accounting/entries/'+encodeURIComponent(r.id));},'fin-tool');
-    if(r.none)b.setAttribute('aria-disabled','true');
+    const b=button(r.none?'القيد: لا يوجد':'القيد · '+r.number,()=>{if(r.none){note.textContent=r.reason;return;}ctx.api.go('accounting/entries/'+encodeURIComponent(r.id));},'fin-tool');
+    if(r.none)b.setAttribute('aria-disabled','true');else{b.title='القيد المحاسبي · نوع '+r.typeCode+' · رقم '+r.number;b.setAttribute('aria-label',b.title);}
     container.append(b,note);
   }
   function documentButtons(ctx,row,container,opts) {
@@ -301,7 +301,7 @@
   function voucherBar(ctx,flow,existing) {
     const {host,api,data}=ctx,bar=el('div',null,'header-slim fin-vhead'),left=el('div',null,'fin-doc'),nav=el('nav',null,'fin-nav');
     nav.setAttribute('aria-label','التنقل في سندات '+kind[flow]);host.append(bar);bar.append(left,nav);
-    const title=el('h1',pages[flow]);title.prepend(glyph(flow));left.append(tool('حسابات الفرع','back',()=>api.go('accounts')),title,el('b',existing?('نوع '+voucherType(existing)+' · رقم '+voucherNo(existing)):'جديد','fin-num'));
+    const title=el('h1',pages[flow]);title.prepend(glyph(flow));left.append(tool('حسابات الفرع','back',()=>api.go('accounts')),title,(()=>{const b=el('b',existing?(voucherType(existing)+' · '+voucherNo(existing)):'جديد','fin-num');if(existing)b.title='نوع '+voucherType(existing)+' · رقم '+voucherNo(existing);return b;})());
     const rows=data.cash.filter(v=>v.flow===flow).sort((a,b)=>a.no-b.no),i=existing?rows.findIndex(v=>v.id===existing.id):rows.length;
     function open(row) {
       const editable=can(api,saveGrant[row.flow]) && !row.legacy && row.status!=='void' && (!allocations(row.lines).size || api.can('subscriptions',false));
