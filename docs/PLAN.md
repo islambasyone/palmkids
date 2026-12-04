@@ -524,3 +524,9 @@ Walked a new reception account on zuhur on mobile (account deleted afterwards). 
   view and print open. A child arrival saved to the document and the events table. Both test rows were removed and
   zuhur restored (version 17, 3 vouchers, 15 events, audit 14, fidelity identical).
 - The save chip now disappears 2.5 seconds after a successful save; it covered the signature line on a voucher.
+
+## Staff display name and pending count (2026-12-04)
+- `schema-v26.sql`: `pk_profiles(user_id, display_name)`; `pk_set_display_name` (a person for themselves, the owner for anyone);
+  `pk_my_context` returns `name` and, for the owner, `pending` (accounts with no role); `pk_admin_overview` returns `name` per user.
+- Everything that printed the email prefix now prints the name, or the role when no name is set.
+- Staff screen: a name field per person. Settings dialog: "اسمك" for everyone. Owner's settings button shows "(N بانتظار التفعيل)".

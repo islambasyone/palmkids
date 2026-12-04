@@ -365,7 +365,9 @@
   function branchesList() { return ctx && ctx.branches && ctx.branches.length ? ctx.branches : [{ id: "nakhil", name: "فرع النخيل" }, { id: "yasmin", name: "فرع الياسمين" }]; }
   function me() {
     var email = (ctx && ctx.email) || "";
-    return { name: email ? email.split("@")[0] : "مستخدم", email: email, role: (ctx && ctx.roles && ctx.roles.length ? ctx.roles.join("، ") : "موظف"), owner: !!(ctx && ctx.owner) };
+    var role = ctx && ctx.roles && ctx.roles.length ? ctx.roles.join("، ") : "موظف";
+    // the real name when the owner or the person entered one; otherwise the role, never the email prefix
+    return { name: (ctx && ctx.name) || role, email: email, role: role, owner: !!(ctx && ctx.owner) };
   }
   var WRITE_ACTIONS = { save: 1, edit: 1, delete: 1, review: 1, unreview: 1, approve: 1, unapprove: 1, assign: 1, import: 1, restore: 1, cancel: 1, attach: 1, lock: 1, share: 1 };
   function allows(branch, screen, action) {
@@ -458,7 +460,21 @@
     });
     document.getElementById("pk-logout").addEventListener("click", function () { if (confirm("تسجيل الخروج من هذا الجهاز؟")) sb.auth.signOut().then(function () { safe.removeItem(cacheKey); location.reload(); }); });
     var ab = document.getElementById("pk-adminbtn");
-    if (canAdmin()) { ab.hidden = false; ab.addEventListener("click", openAdmin); }
+    if (canAdmin()) {
+      ab.hidden = false; ab.addEventListener("click", openAdmin);
+      var pend = ctx && ctx.pending ? Number(ctx.pending) : 0;
+      if (pend > 0) ab.textContent = "إدارة الصلاحيات (" + pend + " بانتظار التفعيل)";
+    }
+    var nm = el("div", { id: "pk-myname" }, '<label>اسمك كما يظهر على السندات والتقارير<input type="text" id="pk-name" maxlength="60" placeholder="مثال: منى أحمد"></label> <button type="button" class="btn" id="pk-namesave">حفظ الاسم</button> <span class="note" id="pk-namemsg"></span>');
+    host.insertBefore(nm, box);
+    var ni = document.getElementById("pk-name"); ni.value = (ctx && ctx.name) || "";
+    document.getElementById("pk-namesave").addEventListener("click", async function () {
+      var msg = document.getElementById("pk-namemsg");
+      if (offlineMode) { msg.textContent = "غير متاح بدون اتصال"; return; }
+      var r = await sb.rpc("pk_set_display_name", { p_user: uid, p_name: ni.value });
+      if (r.error) { msg.textContent = "تعذّر الحفظ"; return; }
+      ctx.name = ni.value.trim() || null; cache.ctx = ctx; writeCache(); msg.textContent = "تم حفظ الاسم، يظهر على المستندات الجديدة";
+    });
     var f = document.getElementById("pk-file");
     document.getElementById("pk-import").addEventListener("click", function () { f.click(); });
     f.addEventListener("change", function () {
@@ -478,7 +494,7 @@
   var adminLoaded = false;
   async function openAdmin() {
     var d = document.getElementById("preferences"); if (d && d.open) d.close();
-    if (!adminLoaded) { await loadScript("admin.js?v=0.9.1"); adminLoaded = true; }
+    if (!adminLoaded) { await loadScript("admin.js?v=0.9.2"); adminLoaded = true; }
     window.PalmAdmin.open(sb);
   }
   function securityRoute() {

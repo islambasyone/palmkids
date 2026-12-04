@@ -39,7 +39,8 @@
     var out = (note ? '<div class="note">' + esc(note) + "</div>" : "");
     data.users.forEach(function (u) {
       var me = u.id === data.me, pending = !u.members.length;
-      out += '<div class="card" data-u="' + u.id + '"><b dir="ltr">' + esc(u.email) + "</b>" + (me ? ' <span class="chip">أنت</span>' : "") + (pending ? ' <span class="chip off">بانتظار التفعيل</span>' : "");
+      out += '<div class="card" data-u="' + u.id + '"><b>' + esc(u.name || "بدون اسم") + '</b> <span class="muted" dir="ltr">' + esc(u.email) + "</span>" + (me ? ' <span class="chip">أنت</span>' : "") + (pending ? ' <span class="chip off">بانتظار التفعيل</span>' : "");
+      out += '<div class="row"><input type="text" class="f-name" maxlength="60" placeholder="الاسم الظاهر على السندات" value="' + esc(u.name || "") + '"><button class="b" data-act="savename">حفظ الاسم</button></div>';
       out += '<div class="row">';
       u.members.forEach(function (m) {
         out += '<span class="chip' + (m.active ? "" : " off") + '">' + esc(rName(m.role)) + " · " + esc(bName(m.branch)) +
@@ -106,6 +107,7 @@
     var a = t.dataset.act, card = t.closest("[data-u],[data-b]");
     if (a === "close") { host.remove(); host = null; return; }
     if (a === "perm") return; // handled on change
+    if (a === "savename") return run(function () { return rpc("pk_set_display_name", { p_user: card.dataset.u, p_name: card.querySelector(".f-name").value }); });
     if (a === "toggle") return run(function () { return rpc("pk_set_member", { p_user: card.dataset.u, p_role: t.dataset.role, p_branch: t.dataset.br || null, p_active: t.dataset.on !== "1" }); });
     if (a === "rm") { if (!confirm("حذف هذا الدور من الشخص؟")) return; return run(function () { return rpc("pk_remove_member", { p_id: Number(t.dataset.id) }); }); }
     if (a === "clro") return run(function () { return rpc("pk_clear_override", { p_id: Number(t.dataset.id) }); });
