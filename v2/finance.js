@@ -52,11 +52,13 @@
   const voucherType = row => DOC_TYPE[row.flow] || '';
   const voucherScreen = flow => 'accounts/'+flow;
   const voucherAction = (api,flow,action) => api.can(voucherScreen(flow),false) && api.act(voucherScreen(flow),action);
+  const canAllocate = api => api.can('subscriptions',false) && api.act('subscriptions','edit');
   const locked = (api,row) => row.status==='void' || row.legacy || row.reviewed===true || window.PalmPeriods?.isClosed(api,row.date);
   const canEdit = (api,row) => !locked(api,row) && voucherAction(api,row.flow,'edit') &&
-    (!allocations(row.lines).size || api.can('subscriptions',false));
+    (!allocations(row.lines).size || canAllocate(api));
   const canCancel = (api,row) => !locked(api,row) && voucherAction(api,row.flow,'cancel') &&
-    voucherAction(api,row.flow,'delete') && (!allocations(row.lines).size || api.can('subscriptions',false));
+    voucherAction(api,row.flow,'delete') && (!allocations(row.lines).size || canAllocate(api));
+  const employees = api => (window.PalmTeam?.visibleEmployees(api) || []).filter(row=>row.hr?.status!=='inactive');
   const signed = row => row.flow==='receipt'?1:-1;
   const activeRows = data => data.cash.filter(v=>v.status!=='void');
   function totalMovement(rows,box) {
@@ -89,9 +91,13 @@
     if(!stampValid(input.date,api.today)) return {error:'أدخل تاريخًا صحيحًا حتى يوم العمل.'};
     const dateIssue=window.PalmAccounting?.dateIssue(data,input.date);
     if(dateIssue)return {error:dateIssue};
-    const reference=text(input.reference),manual=text(input.manual),notes=text(input.notes);
+    const reference=text(input.reference),manual=text(input.manual),notes=text(input.notes),invoiceRef=text(input.invoiceRef);
+    const staff=employees(api);
+    const assigneeFor=(id,prior)=>staff.find(person=>person.id===id)?.name || (id && prior?.assignee===id?prior.assigneeName:'');
+    const assignee=text(input.assignee),assigneeName=assigneeFor(assignee,old);
+    if(assignee && !assigneeName)return {error:'اختر موظفًا متاحًا في الفرع.'};
     if(method.referenceRequired && !reference) return {error:'أدخل مرجع عملية الدفع لهذه الطريقة.'};
-    if(reference.length>100 || manual.length>30 || notes.length>400) return {error:'راجع طول المرجع أو الملاحظات.'};
+    if(reference.length>100 || manual.length>30 || notes.length>400 || invoiceRef.length>50) return {error:'راجع طول المرجع أو الملاحظات.'};
     if(data.cash.some(v=>v!==old && v.status!=='void' && ((reference && v.method===method.id && refKey(v.reference)===refKey(reference)) || (manual && v.flow===input.flow && refKey(v.manual)===refKey(manual))))) return {error:'المرجع أو رقم الإيصال اليدوي مستخدم بالفعل في سند آخر.'};
     if(!Array.isArray(input.lines) || !input.lines.length) return {error:'أضف بندًا واحدًا على الأقل.'};
     const available=accounts(f,api),lines=[];
@@ -99,12 +105,18 @@
       const account=available.find(a=>a.id===line.account && a.active);
       if(!account || !Number.isSafeInteger(line.cents) || line.cents<=0 || line.cents>99999999999) return {error:'اختر الحساب وأدخل مبلغًا موجبًا بدقة منزلتين.'};
       const plan=line.subscription?data.subscriptions.find(p=>p.id===line.subscription):null;
-      if(line.subscription && (!api.can('subscriptions',false) || input.flow!=='receipt' || !plan || !account.child || String(plan.child)!==account.child || input.date<plan.date)) return {error:'تحقق من تبعية الاشتراك للطفل وتاريخ التحصيل وصلاحيته.'};
+      if(line.subscription && (!canAllocate(api) || input.flow!=='receipt' || !plan || !account.child || String(plan.child)!==account.child || input.date<plan.date)) return {error:'تحقق من تبعية الاشتراك للطفل وتاريخ التحصيل وصلاحيته.'};
+      const lineAssignee=text(line.assignee),paper=text(line.paper);
+      const previous=old?.lines.find(l=>l.assignee===lineAssignee);
+      const lineAssigneeName=assigneeFor(lineAssignee,previous);
+      if(lineAssignee && !lineAssigneeName)return {error:'اختر مندوبًا متاحًا لسطر السند.'};
+      if(paper.length>30)return {error:'رقم الإيصال الورقي يتجاوز 30 حرفًا.'};
       if(text(line.note).length>200) return {error:'بيان البند يتجاوز 200 حرف.'};
-      lines.push({account:account.id,accountName:account.name,child:account.child || '',cents:line.cents,note:text(line.note),subscription:plan?.id || '',subscriptionName:plan?plan.plan+' · '+plan.service:''});
+      lines.push({account:account.id,accountName:account.name,child:account.child || '',cents:line.cents,note:text(line.note),subscription:plan?.id || '',subscriptionName:plan?plan.plan+' · '+plan.service:'',
+        assignee:lineAssignee,assigneeName:lineAssigneeName,paper});
     }
     const next=allocations(lines);
-    if(prior.size && !api.can('subscriptions',false)) return {error:'تعديل الربط يحتاج صلاحية الاشتراكات.'};
+    if(prior.size && !canAllocate(api)) return {error:'تعديل الربط يحتاج صلاحية الاشتراكات.'};
     for(const id of new Set([...prior.keys(),...next.keys()])) {
       const plan=data.subscriptions.find(p=>p.id===id);
       if(!plan) return {error:'تعذّر العثور على الاشتراك المرتبط.'};
@@ -117,7 +129,7 @@
     if(input.flow==='payment' && totalMovement(keep.filter(v=>v.date<=input.date),box.id)+(window.PalmAccounting?.otherCash(data,box.id,input.date)||0)<amount && !input.confirmNegative) return {error:'سيصبح رصيد الخزينة سالبًا. راجع المبلغ وأكّد التجاوز إن كان مقصودًا.'};
     const before=old?structuredClone(old):'';
     const row={id:old?.id || nextId(data,'v'),no:old?.no || ++f.seq[input.flow],flow:input.flow,type:kind[input.flow],date:input.date,box:box.id,boxName:box.name,
-      method:method.id,methodName:method.name,reference,manual,notes,amount:amount/100,amountWords:tafqeet(amount,f.voucherPrefs),lines,status:'active',branch,actor:old?.actor || api.employee,
+      method:method.id,methodName:method.name,reference,manual,notes,invoiceRef,assignee,assigneeName,amount:amount/100,amountWords:tafqeet(amount,f.voucherPrefs),lines,status:'active',branch,actor:old?.actor || api.employee,
       lastActor:api.employee,revision:(old?.revision||0)+1,requestId:old?.requestId || input.requestId,label:notes || lines[0].note || lines[0].accountName};
     if(old) data.cash.splice(data.cash.indexOf(old),1,row); else data.cash.unshift(row);
     applyAllocations(data,prior,next);
@@ -134,7 +146,7 @@
     if(!data.cash.includes(row) || row.status==='void' || row.legacy) return 'تعذّر إلغاء هذا السند.';
     if(window.PalmPeriods?.isClosed(api,row.date))return 'الفترة المحاسبية مقفلة.';
     const allocated=allocations(row.lines);
-    if(allocated.size && !api.can('subscriptions',false)) return 'إلغاء سند مرتبط يحتاج صلاحية الاشتراكات.';
+    if(allocated.size && !canAllocate(api)) return 'إلغاء سند مرتبط يحتاج صلاحية الاشتراكات.';
     for(const [id,amt] of allocated) {
       const p=data.subscriptions.find(x=>x.id===id);
       if(!p || pennies(p.paid)<amt) return 'رصيد الاشتراك يحتاج إلى مراجعة قبل الإلغاء.';
@@ -301,12 +313,19 @@
     if(!(opts&&opts.noJournal))journalButton(ctx,row,container);
     if(!tools || !row || !api.can(voucherScreen(row.flow),false))return;
     const permission=voucherScreen(row.flow);
-    const descriptor={voucher:row,type:row.flow,id:String(row.id),number:voucherNo(row),branchKey:api.branchKey,currency:model(ctx.data,api).voucherPrefs.currency,
-      onOfficial:()=>api.go('accounts/print/'+row.id),onThermal:()=>api.go('accounts/print/'+row.id+'/thermal')};
+    const descriptor=voucherDescriptor(ctx,row);
     if(voucherAction(api,row.flow,'print') && voucherAction(api,row.flow,'share'))
-      container.append(tool('مشاركة','print',()=>tools.open('share',api,descriptor),'fin-tool',true));
+      container.append(tool('مشاركة','print',()=>shareVoucher(ctx,row),'fin-tool',true));
     if(voucherAction(api,row.flow,'history') && api.can('audit',false))
       container.append(tool('الرقابة','summary',()=>tools.open('audit',api,descriptor),'fin-tool',true));
+  }
+  function voucherDescriptor({api,data},row) {
+    return {voucher:row,type:row.flow,id:String(row.id),number:voucherNo(row),branchKey:api.branchKey,currency:model(data,api).voucherPrefs.currency,
+      onOfficial:()=>api.go('accounts/print/'+row.id),onThermal:()=>api.go('accounts/print/'+row.id+'/thermal')};
+  }
+  function shareVoucher(ctx,row) {
+    if(voucherAction(ctx.api,row.flow,'print') && voucherAction(ctx.api,row.flow,'share'))
+      window.PalmDocumentTools?.open('share',ctx.api,voucherDescriptor(ctx,row));
   }
   function voucherBar(ctx,flow,existing,leave=action=>action()) {
     const {host,api,data}=ctx,bar=el('header',null,'fin-vhead'),head=el('div',null,'fin-doc'),nav=el('nav',null,'fin-nav');
@@ -328,24 +347,7 @@
     };
     nav.append(navButton('أول سند','first',0),navButton('السند السابق','previous',i-1),number,
       navButton('السند التالي','next',i+1),navButton('آخر سند','last',rows.length-1));
-    function search() {
-      popup(ctx,'بحث سندات '+kind[flow],(section,d)=>{
-        const q=field(section,'رقم السند أو الطرف أو المرجع',input('voucherQuery','search')),results=el('div',null,'fin-find');section.append(results);
-        q.autofocus=true;
-        function draw() {
-          const key=refKey(q.value);results.replaceChildren();
-          const matches=[...rows].reverse().filter(r=>[voucherNo(r),r.date,r.reference,r.manual,...r.lines.map(l=>l.accountName)].some(x=>refKey(x).includes(key)));
-          for(const row of matches) {
-            const result=button('',()=>{d.close();open(row);},'fin-found');
-            result.append(el('strong',voucherNo(row)+' · '+(row.lines[0]?.accountName || '—')),
-              el('small',[cash(pennies(row.amount)),row.date,row.status==='void'?'ملغى':''].filter(Boolean).join(' · ')));
-            results.append(result);
-          }
-          if(!matches.length)note(results,'لا توجد سندات مطابقة في هذا الفرع.');
-        }
-        q.addEventListener('input',draw);draw();
-      });
-    }
+    const search=()=>leave(()=>api.go('accounts/search/'+flow));
     nav.append(tool('بحث السندات (F3)','search',search,'nav-chip fin-search'));
     host.append(bar);bar.append(head,nav);
     return search;
@@ -406,22 +408,31 @@
       });
     };
     const search=voucherBar(ctx,flow,existing,leave);
+    const desktop=matchMedia('(min-width:64rem)');
     if(Object.values(pools).some(list=>!list.length)){note(host,'يلزم تعريف خزينة وطريقة دفع وحساب متاح في إعدادات المالية.');return;}
     const title=kind[flow],opts=list=>list.map(x=>[x.id,x.name]),form=el('form',null,'fin-form');form.noValidate=true;
     form.setAttribute('aria-label',pages[flow]);host.append(form);
     const totalCard=el('div',null,'total-display-compact'),totalHead=el('div',null,'fin-total-head'),amountBox=el('div',null,'fin-total-amount'),fig=el('strong',null,'big-financial-num'),words=el('p',null,'fin-words');
     amountBox.append(el('span','إجمالي ال'+title),fig,el('small','ج.م'));totalHead.append(amountBox);totalCard.append(totalHead,words);form.append(totalCard);
-    let multi=(existing?.lines.length || 0)>1;
+    let multi=desktop.matches || (existing?.lines.length || 0)>1;
     const mode=tool('وضع التعدد','mode',toggleMode,'fin-mode',true);totalHead.append(mode);
     const datebox=el('section',null,'vch-card-compact'),dateRow=el('div',null,'fin-dates'),strip=el('div',null,'live-bal-badge');
     form.append(datebox);datebox.append(dateRow,strip);
     const date=field(dateRow,'تاريخ السند',input('date','date',existing?.date || api.today),true);date.max=api.today;
     const box=field(dateRow,'خزينة ال'+title,choices('box',[['','اختر الخزينة'],...opts(pools.boxes)],existing?.box || f.defaults.boxes),true);
-    for(const [ctrl,icon] of [[date,'date'],[box,'box']])ctrl.parentElement.firstChild.prepend(glyph(icon));
+    for(const [ctrl,icon,hint] of [
+      [date,'date','تاريخ السند هو التاريخ المستخدم في قيد اليومية وكشف الحساب.'],
+      [box,'box',flow==='receipt'?'الخزينة التي يضاف إليها المبلغ.':'الخزينة التي يخصم منها المبلغ.']
+    ]){
+      const label=ctrl.parentElement,caption=label.firstChild;
+      const info=tool('توضيح '+caption.textContent,icon,()=>popup(ctx,caption.textContent,section=>section.append(el('p',hint))),'vch-field-hint');
+      const group=el('div',null,'vch-hint-field');
+      label.before(group);group.append(info,label);
+    }
     const treasuryBefore=el('b'),treasuryAfter=el('b');
     for(const [lbl,val] of [['رصيد الخزينة',treasuryBefore],['بعد ال'+title,treasuryAfter]]){const part=el('span',lbl+' ');part.append(val);strip.append(part);}
     const card=el('section',null,'vch-card-compact fin-counterparty'),counter=el('div',null,'fin-account');form.append(card);card.append(counter);
-    const partyLabel=flow==='receipt'?'الحساب / العميل المستلم منه':'الحساب المستفيد / المورد';
+    const partyLabel=flow==='receipt'?'استلمنا من (الحساب / العميل)':'صرفنا إلى (الحساب / المورد)';
     const account=field(counter,partyLabel,choices('account',[['',partyLabel],...opts(pools.accounts)]));
     const acctHistory=el('div',null,'fin-account-history'),cbal=el('p',null,'live-bal-badge'),last=el('p',null,'fin-last');acctHistory.append(cbal,last);card.append(acctHistory);
     const previousRows=()=>activeRows(data).filter(v=>v!==existing);
@@ -456,8 +467,12 @@
     }
     const memo=input('lineNote');memo.placeholder='بيان ال'+title+' / الشرح…';memo.maxLength=200;memo.setAttribute('aria-label','بيان الطرف / شرح ال'+title);memo.className='fin-memo';card.append(memo);
     const more=disclosure(card,'تفاصيل إضافية');more.querySelector('summary').prepend(glyph('tools'));const extra=el('div',null,'fin-grid');more.append(extra);
-    const staff=field(extra,'الموظف المسؤول',input('actor','text',api.employee));staff.readOnly=true;
+    const staffItems=employees(api).map(person=>[person.id,person.name]);
+    const staffOptions=(id,name='')=>id && !staffItems.some(([key])=>key===id)?[[id,name || id],...staffItems]:staffItems;
+    const staff=field(extra,'الموظف / المندوب',choices('assignee',[['','بدون تعيين'],...staffOptions(existing?.assignee,existing?.assigneeName)],existing?.assignee));
+    staff.parentElement.hidden=staff.options.length===1;
     const manual=field(extra,'رقم الإيصال اليدوي',input('manual','text',existing?.manual || ''));manual.maxLength=30;
+    const invoiceRef=field(extra,'رقم الفاتورة أو المستند المرجعي',input('invoiceRef','text',existing?.invoiceRef || ''));invoiceRef.maxLength=50;
     const notes=field(extra,'ملاحظات السند',input('notes','text',existing?.notes || ''));notes.maxLength=400;
     const plan=field(extra,'اشتراكات الطرف المتاحة',choices('subscription',[['','بدون ربط باشتراك']]));
     const due=el('p',null,'fin-last');extra.append(due);
@@ -468,25 +483,39 @@
     const lines=[],old=allocations(existing?.lines),requestId=globalThis.crypto?.randomUUID?.() || String(Date.now())+'-'+Math.random().toString(36).slice(2);
     let editing=-1;
     const add=tool('إضافة سطر للسند','add',addLine,'fin-add-line',true);card.append(add);
+    const work=el('div',null,'vch-workspace'),movement=el('section',null,'vch-movement');
+    work.append(movement);movement.append(card);form.append(work);
     const collection=el('section',null,'vch-card-compact fin-saved-lines'),current=el('h2'),rows=el('div',null,'fin-lines');
-    collection.append(current,rows);form.append(collection);
+    collection.append(current,rows);movement.append(collection);
+    if(api.can('financeReports',false))work.append(window.PalmVoucherWorkspace.daily(ctx,flow,date,box,row=>leave(()=>api.go('accounts/view/'+row.id))));
+    function showHeaderDetails() {
+      for(const control of [method,reference,notes])(desktop.matches?dateRow:extra).append(control.parentElement);
+    }
+    showHeaderDetails();
+    const onResize=()=>{if(form.isConnected)showHeaderDetails();else desktop.removeEventListener('change',onResize);};
+    desktop.addEventListener('change',onResize);
     const checkLabel=el('label',null,'fin-check'),negative=input('confirmNegative','checkbox');checkLabel.append(negative,el('span','أؤكد الصرف برصيد خزينة سالب'));form.append(checkLabel);
     const error=alert(form);
-    function draft(){return {account:account.value,cents:pennies(amount.value),subscription:plan.value,note:memo.value};}
+    function draft(){
+      const line=lines[editing];
+      return {account:account.value,cents:pennies(amount.value),subscription:plan.value,note:memo.value,
+        assignee:line?.assignee || (editing<0?staff.value:''),assigneeName:line?.assigneeName || (editing<0 && staff.value?staff.selectedOptions[0]?.textContent:''),paper:line?.paper || ''};
+    }
     function setParty(subscriptionId='') {
-      const allowedPlans=flow==='receipt' && api.can('subscriptions',false) && account.value.startsWith('child:');
-      const dues=allowedPlans?data.subscriptions.filter(p=>childKey(p.child)===account.value && (pennies(p.total)>pennies(p.paid) || old.has(p.id))):[];
+      const allowedPlans=flow==='receipt' && canAllocate(api) && account.value.startsWith('child:');
+      const dues=allowedPlans?data.subscriptions.filter(p=>childKey(p.child)===account.value && p.date<=date.value && (pennies(p.total)>pennies(p.paid) || old.has(p.id))):[];
       const options=choices('subscription',[['','بدون ربط باشتراك'],...dues.map(p=>[p.id,p.plan+' · '+p.service+' · '+p.id])],subscriptionId);
       plan.replaceChildren(...Array.from(options.children));plan.value=dues.some(p=>p.id===subscriptionId)?subscriptionId:'';plan.parentElement.hidden=!allowedPlans;
       due.hidden=true;if(plan.value)more.open=true;totals();
     }
     function fill(line={}) {account.value=line.account || '';amount.value=line.cents!=null?String(line.cents/100):'';memo.value=line.note || '';setParty(line.subscription);}
     function totals() {
-      const committed=lines.reduce((s,l)=>s+l.cents,0),draftCents=Number.isFinite(pennies(amount.value))?pennies(amount.value):0,total=multi?committed:draftCents;
+      const committed=lines.reduce((s,l)=>s+(l.cents||0),0),draftCents=Number.isFinite(pennies(amount.value))?pennies(amount.value):0,total=multi?committed:draftCents;
       fig.textContent=number.format(total/100);words.textContent=tafqeet(Math.max(0,total),prefs);
       const before=totalMovement(previousRows().filter(v=>v.date<=date.value),box.value)+(window.PalmAccounting?.otherCash(data,box.value,date.value)||0),after=before+(flow==='receipt'?total:-total);
       treasuryBefore.textContent=cash(before);treasuryAfter.textContent=cash(after);strip.hidden=!box.value;
       checkLabel.hidden=flow!=='payment' || after>=0;if(checkLabel.hidden)negative.checked=false;
+      strip.classList.toggle('vch-cash-short',!checkLabel.hidden);
       acctHistory.hidden=!account.value;
       if(account.value){
         const history=partyHistory(),net=history.reduce((s,r)=>s+signed(r)*partyAmount(r),0);
@@ -497,6 +526,12 @@
       const p=data.subscriptions.find(p=>p.id===plan.value);due.hidden=!p;
       if(p)due.textContent='المتبقي على الاشتراك '+cash(pennies(p.total)-pennies(p.paid)+(old.get(p.id)||0));
     }
+    const lineTools=window.PalmVoucherWorkspace.lineEditor({
+      ctx,flow,collection,lines,pools,staffOptions,amount,box,prefs,old,number,cash,
+      enterMode:()=>{if(!multi){const value=draft();if(value.account || value.cents || value.note)lines.push(value);fill();multi=true;}},
+      hasDraft:()=>editing>=0 || Boolean(account.value || amount.value || memo.value),
+      error,refresh:()=>drawLines(),changed:totals
+    });
     function drawLines() {
       mode.lastChild.textContent=multi?title+' مباشر':'وضع التعدد';mode.setAttribute('aria-label',mode.lastChild.textContent);mode.setAttribute('aria-pressed',String(multi));
       add.hidden=!multi;collection.hidden=!multi;current.replaceChildren(glyph('table'),document.createTextNode(' السطور الحالية '),el('b',lines.length));
@@ -505,7 +540,7 @@
         if(l.note)row.append(el('small',l.note));
         row.append(button('تعديل',()=>{if(editing!==-1 || account.value || amount.value || memo.value){error('أكمل السطر الجاري أو أفرغه أولًا.');return;}editing=i;fill(l);add.lastChild.textContent='تثبيت تعديل السطر';account.focus();},'op-link'),button('حذف',()=>{if(editing===i){editing=-1;fill();}else if(editing>i)editing--;lines.splice(i,1);drawLines();totals();},'op-link'));rows.append(row);
       }
-      if(editing<0)add.lastChild.textContent='إضافة سطر للسند';totals();
+      lineTools.draw();if(editing<0)add.lastChild.textContent='إضافة سطر للسند';totals();
     }
     function addLine() {
       const value=draft();
@@ -517,10 +552,12 @@
       if(multi && lines.length){const lastLine=editing>=0?draft():lines[0];lines.length=0;editing=-1;fill(lastLine);}
       multi=!multi;error('');drawLines();
     }
-    account.addEventListener('change',()=>setParty());plan.addEventListener('change',totals);amount.addEventListener('input',totals);box.addEventListener('change',totals);date.addEventListener('change',totals);
+    account.addEventListener('change',()=>setParty());plan.addEventListener('change',totals);amount.addEventListener('input',totals);box.addEventListener('change',totals);date.addEventListener('change',()=>setParty(plan.value));
     const initial=existing?.lines || (subscription?[{account:childKey(subscription.child),subscription:subscription.id,cents:pennies(subscription.total)-pennies(subscription.paid),note:subscription.plan}]:[]);
     if(multi)lines.push(...initial.map(l=>({...l})));fill(multi?{}:initial[0]);drawLines();
-    const snapshot=()=>JSON.stringify([multi,editing,lines,Array.from(new FormData(form)),negative.checked]);
+    if(desktop.matches && !initial.length){lines.push({account:'',cents:0,note:''});drawLines();}
+    const snapshot=()=>JSON.stringify([multi,editing,lines,date.value,box.value,method.value,reference.value,
+      manual.value,invoiceRef.value,staff.value,notes.value,draft(),negative.checked]);
     const baseline=snapshot();
     hasChanges=()=>snapshot()!==baseline;
     const footer=actionBar(form);
@@ -535,14 +572,29 @@
     footer.append(save);
     if(voucherAction(api,flow,'save'))footer.append(saveNew);
     if(existing)footer.append(tool('رجوع للسند','back',reset,'fin-tool',true));
+    if(!existing)footer.append(tool('جديد','new',reset,'fin-tool',true));
     footer.append(tool('الأدوات','tools',toolsMenu,'fin-tool',true));
-    form.addEventListener('keydown',e=>{if(e.key==='F2'){e.preventDefault();reset();}if(e.key==='F3'){e.preventDefault();search();}});
+    host.addEventListener('keydown',event=>{
+      const key=event.key;
+      if(key==='F2' || desktop.matches && key==='F4'){event.preventDefault();reset();}
+      if(key==='F5' || !desktop.matches && key==='F3'){event.preventDefault();search();}
+      if(desktop.matches && key==='F3'){event.preventDefault();form.requestSubmit(save);}
+      if(event.ctrlKey && key==='Enter' && saveNew.isConnected){event.preventDefault();form.requestSubmit(saveNew);}
+      if(key==='Enter' && !event.ctrlKey && event.target===amount && multi && event.target.closest('.fin-counterparty')){event.preventDefault();addLine();}
+    });
     form.addEventListener('submit',event=>{
       event.preventDefault();if(!form.isConnected || save.disabled)return;
       const invalid=[date,box,method,reference,manual,notes,...(multi?[]:[amount])].find(x=>!x.validity.valid);
       if(invalid){if(more.contains(invalid))more.open=true;invalid.reportValidity();invalid.focus();return;}
+      if(desktop.matches && multi){
+        const invalidLine=collection.querySelector('.vch-entry-grid input:invalid');
+        if(invalidLine){invalidLine.reportValidity();invalidLine.focus();return;}
+      }
       if(multi && (editing>=0 || account.value || amount.value || memo.value)){error('أضف السطر الجاري إلى السند قبل الحفظ.');return;}
-      const result=post(ctx,{flow,requestId,editId:existing?.id,revision:existing?.revision,date:date.value,box:box.value,method:method.value,reference:reference.value,manual:manual.value,notes:notes.value,confirmNegative:negative.checked,lines:multi?lines:[draft()]});
+      const payload=multi?lines.filter(line=>line.account || line.cents || line.note || line.subscription || line.assignee || line.paper):[draft()];
+      const result=post(ctx,{flow,requestId,editId:existing?.id,revision:existing?.revision,date:date.value,box:box.value,
+        method:method.value,reference:reference.value,manual:manual.value,invoiceRef:invoiceRef.value,assignee:staff.value,notes:notes.value,
+        confirmNegative:negative.checked,lines:payload});
       if(result.error){error(result.error);return;}
       save.disabled=true;saveNew.disabled=true;
       if(event.submitter===saveNew && voucherAction(api,flow,'save'))newOne();else api.go('accounts/view/'+result.voucher.id);
@@ -562,14 +614,19 @@
     }
     if(row.status==='void') sheet.append(el('p','ملغى · '+row.voidDate+' · '+row.voidBy+' · '+row.voidReason,'fin-void'));
     facts(sheet,[['التاريخ',row.date],['الخزينة',row.boxName],['طريقة الدفع',row.methodName],['الموظف',row.actor],
-      ...(row.reference?[['مرجع الدفع',row.reference]]:[]),...(row.manual?[['الإيصال اليدوي',row.manual]]:[]),...(row.notes?[['الملاحظات',row.notes]]:[])]);
+      ...(row.reference?[['مرجع الدفع',row.reference]]:[]),...(row.manual?[['الإيصال اليدوي',row.manual]]:[]),
+      ...(row.invoiceRef?[['رقم المستند المرجعي',row.invoiceRef]]:[]),...(row.assigneeName?[['المندوب',row.assigneeName]]:[]),
+      ...(row.notes?[['الملاحظات',row.notes]]:[])]);
     const table=el('table',null,'fin-table');table.append(el('caption','بنود السند'));const head=table.createTHead().insertRow();
-    for(const col of ['الطرف والبيان','المبلغ']) {const th=el('th',col);th.scope='col';head.append(th);}
+    const linePrint=!official && voucherAction(ctx.api,row.flow,'print');
+    for(const col of ['الطرف والبيان','المبلغ',...(linePrint?['إيصال']:[])]) {const th=el('th',col);th.scope='col';head.append(th);}
     const body=table.createTBody();
-    for(const line of row.lines) {
+    for(const [index,line] of row.lines.entries()) {
       const tr=body.insertRow(),cell=tr.insertCell();cell.append(el('strong',line.accountName));
-      for(const part of [line.note,line.subscriptionName].filter(Boolean)) cell.append(el('small',part));
+      for(const part of [line.note,line.subscriptionName,line.assigneeName,line.paper].filter(Boolean)) cell.append(el('small',part));
       tr.insertCell().textContent=cash(line.cents);
+      if(linePrint)tr.insertCell().append(tool('طباعة سطر '+(index+1)+' · 80 مم','print',
+        ()=>ctx.api.go('accounts/print/'+row.id+'/thermal-'+index),'vch-action'));
     }
     sheet.append(table);
     if(official) {
@@ -584,13 +641,19 @@
     if(ctx.branch!==ctx.api.branch || !(row?voucherAction(ctx.api,row.flow,'print'):can(ctx.api,'voucherPrint'))) return;
     ctx.api.log('طباعة',label,'','معاينة الطباعة',row?voucherScreen(row.flow):'financeReports',row?{document:{type:row.flow,id:String(row.id),number:voucherNo(row)}}:undefined);window.print();
   }
-  function detail(ctx,row,printOnly=false,thermal=false) {
+  function detail(ctx,row,printOnly=false,thermal=false,lineIndex=null) {
     const {host,api}=ctx;
     let controls=null,paperSize=null;
     if(!printOnly) {
       host.classList.add('fin-voucher',row.flow);host.replaceChildren();
       const search=voucherBar(ctx,row.flow,row);
-      host.addEventListener('keydown',e=>{if(e.key==='F3'){e.preventDefault();search();}});
+      host.addEventListener('keydown',event=>{
+        if(host.querySelector('dialog[open]'))return;
+        const actions={F2:'سند جديد',F4:'سند جديد',F6:'حذف',F7:'طباعة',F8:'قيد اليومية'};
+        if(event.key==='F3'||event.key==='F5'){event.preventDefault();search();return;}
+        const target=[...controls.children].find(button=>button.getAttribute('aria-label')===actions[event.key]);
+        if(target && !target.disabled){event.preventDefault();target.click();}
+      });
       controls=actionBar(host);
       if(canEdit(api,row))controls.append(tool('تعديل','save',()=>api.go('accounts/edit/'+row.id),'fin-save',true));
       const reviewAction=row.reviewed===true?'unreview':'review';
@@ -618,11 +681,20 @@
       controls.append(button('طباعة السند أو حفظ PDF',()=>print(ctx,'سند '+row.type+' '+voucherNo(row),row),'op-primary'));
       paperSize=field(controls,'تنسيق الورق',choices('paperSize',[['page','مستند A4'],['receipt','إيصال 80 mm']]));
     }
-    const sheet=paper(ctx,row,printOnly);
+    const selected=lineIndex===null?row.lines:row.lines.slice(lineIndex,lineIndex+1);
+    const printable=lineIndex===null?row:{...row,lines:selected,amount:selected[0].cents/100,amountWords:'',
+      notes:['بند '+(lineIndex+1)+' من السند',row.notes].filter(Boolean).join(' · ')};
+    const sheet=paper(ctx,printable,printOnly);
+    if(!printOnly && api.can('financeReports',false)){
+      const work=el('div',null,'vch-workspace');
+      work.append(sheet,window.PalmVoucherWorkspace.daily(ctx,row.flow,input('summaryDate','date',row.date),input('summaryBox','text',row.box),
+        record=>api.go('accounts/view/'+record.id)));
+      host.append(work);
+    }
     if(printOnly) {
       if(thermal){paperSize.value='receipt';sheet.classList.add('fin-thermal');}
       paperSize.addEventListener('change',()=>sheet.classList.toggle('fin-thermal',paperSize.value==='receipt'));
-      const message=[pages[row.flow]+' '+voucherNo(row),row.branch+' · '+row.date,...row.lines.map(l=>[l.accountName,l.note,cash(l.cents)].filter(Boolean).join(' · ')),'الإجمالي '+cash(pennies(row.amount)),row.status==='void'?'سند ملغى':''].filter(Boolean).join('\n');
+      const message=[pages[row.flow]+' '+voucherNo(row),row.branch+' · '+row.date,...selected.map(l=>[l.accountName,l.note,cash(l.cents)].filter(Boolean).join(' · ')),'الإجمالي '+cash(pennies(printable.amount)),row.status==='void'?'سند ملغى':''].filter(Boolean).join('\n');
       const status=el('div',null,'fin-share-status');status.setAttribute('role','status');
       controls.append(button('نسخ نص الإشعار',async()=>{
         if(ctx.branch!==api.branch || !voucherAction(api,row.flow,'print'))return;
@@ -758,21 +830,30 @@
     const title=pages[page] || ({view:'تفاصيل السند',print:'طباعة السند',edit:'تعديل السند'})[page] || 'حسابات الفرع';
     wrapper.append(el('h1',title));
     const deny=()=>note(wrapper,'هذه الشاشة غير متاحة ضمن صلاحيات الموظف في الفرع الحالي.');
-    if(base!=='accounts' || !can(api) || path.split('/').length>4 || (extra!==undefined && !(page==='print' && extra==='thermal'))) {deny();return;}
+    const thermalLine=extra?.match(/^thermal-(\d+)$/),lineIndex=thermalLine?Number(thermalLine[1]):null;
+    if(base!=='accounts' || !can(api) || path.split('/').length>4 ||
+      (extra!==undefined && !(page==='print' && (extra==='thermal' || thermalLine)))) {deny();return;}
     model(data,api);wrapper.classList.toggle('fin-no-print',!can(api,'voucherPrint'));
     const row=['view','print','edit'].includes(page)?data.cash.find(v=>v.id===id):null;
     if(!page){home(ctx);return;}
+    if(page==='search'){
+      if(!Object.hasOwn(kind,id) || !available(ctx,id) || extra!==undefined){deny();return;}
+      if(voucherAction(api,id,'print'))wrapper.classList.remove('fin-no-print');
+      window.PalmVoucherWorkspace.search(ctx,id,voucher=>shareVoucher(ctx,voucher));
+      return;
+    }
     wrapper.append(link(ctx,'حسابات الفرع','', 'fin-back'));
     if(page==='view' || page==='edit' || page==='print') {
-      if(!row || !api.can(voucherScreen(row.flow),false) || (page==='print' && !voucherAction(api,row.flow,'print')) ||
+      if(!row || lineIndex!==null && !row.lines[lineIndex] || !api.can(voucherScreen(row.flow),false) ||
+        (page==='print' && !voucherAction(api,row.flow,'print')) ||
         (page==='edit' && !canEdit(api,row))) {deny();return;}
       wrapper.classList.toggle('fin-no-print',!voucherAction(api,row.flow,'print'));
-      if(page==='edit') voucherForm(ctx,row.flow,row);else detail(ctx,row,page==='print',extra==='thermal');
+      if(page==='edit') voucherForm(ctx,row.flow,row);else detail(ctx,row,page==='print',extra==='thermal'||lineIndex!==null,lineIndex);
       return;
     }
     if(!Object.hasOwn(pages,page) || !available(ctx,page)) {deny();return;}
     if(Object.hasOwn(kind,page)) {
-      const plan=id && page==='receipt' && api.can('subscriptions',false)?data.subscriptions.find(p=>p.id===id && pennies(p.paid)<pennies(p.total)):null;
+      const plan=id && page==='receipt' && canAllocate(api)?data.subscriptions.find(p=>p.id===id && pennies(p.paid)<pennies(p.total)):null;
       if(id && !plan) {deny();return;}
       if(!voucherAction(api,page,'save')){
         if(id){deny();return;}

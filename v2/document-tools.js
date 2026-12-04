@@ -67,9 +67,9 @@
     const children=[...new Set((row.lines || []).map(l=>l.child).filter(Boolean))];
     return {type:row.flow,id:String(row.id),number:latin(context.number || row.no),label:'سند '+(row.flow==='receipt'?'قبض':'صرف'),
       date:row.date,employee:row.actor,branch:row.branch,childId:children.length===1 && row.lines.every(l=>l.child===children[0])?children[0]:'',
-      permission:voucherGrants[row.flow],lines:(row.lines || []).map(l=>({label:[l.accountName,l.note,l.subscriptionName].filter(Boolean).join(' · '),value:money(l.cents/100)})),
+      permission:voucherGrants[row.flow],lines:(row.lines || []).map(l=>({label:[l.accountName,l.note,l.subscriptionName,l.assigneeName,l.paper].filter(Boolean).join(' · '),value:money(l.cents/100)})),
       totals:money(row.amount)+' '+(context.currency || 'ج.م.'),notes:row.notes,box:row.boxName,method:row.methodName,reference:row.reference,manual:row.manual,
-      words:row.amountWords,party:[...new Set((row.lines || []).map(l=>l.accountName).filter(Boolean))].join('، '),
+      invoiceRef:row.invoiceRef,assignee:row.assigneeName,words:row.amountWords,party:[...new Set((row.lines || []).map(l=>l.accountName).filter(Boolean))].join('، '),
       lastActor:row.lastActor,voidReason:row.voidReason,status:row.status,voidBy:row.voidBy,voidDate:row.voidDate};
   }
   function printable(value) {
@@ -81,7 +81,7 @@
   function documentLines(d,api) {
     const lines=[displayTitle(d),api.branch];
     const values=[['التاريخ',d.date],['الموظف',d.employee],['الخزينة',d.box],['الطريقة',d.method],['مرجع الدفع',d.reference],
-      ['رقم الإيصال اليدوي',d.manual],['الحالة',d.status==='void'?'ملغى':''],['سبب الإلغاء',d.voidReason],['ألغاه',d.voidBy],['تاريخ الإلغاء',d.voidDate]];
+      ['رقم الإيصال اليدوي',d.manual],['المستند المرجعي',d.invoiceRef],['المندوب',d.assignee],['الحالة',d.status==='void'?'ملغى':''],['سبب الإلغاء',d.voidReason],['ألغاه',d.voidBy],['تاريخ الإلغاء',d.voidDate]];
     for (const [label,v] of values) if(v) lines.push(label+' · '+v);
     for (const line of d.lines) lines.push([line.label,printable(line.value)].filter(Boolean).join(' · '));
     if (d.totals!==undefined && d.totals!==null && d.totals!=='') lines.push('الإجمالي · '+printable(d.totals));
@@ -574,5 +574,5 @@
     const input=(overlay || document).querySelector('[data-dt-search]');
     if(input && input.getClientRects().length){event.preventDefault();input.focus();}
   });
-  window.PalmDocumentTools={open,renderAudit};
+  window.PalmDocumentTools={open,renderAudit,exportExcel:(rows,title)=>download(workbook(rows),title+'.xlsx')};
 })();

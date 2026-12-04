@@ -560,3 +560,11 @@ Walked a new reception account on zuhur on mobile (account deleted afterwards). 
 - Balance sheet (accounting.js 0.7.1): each asset or liability account is presented by the sign of its balance. A credit balance on an asset account (a family that paid in advance) is shown under الالتزامات and labelled as such; a debit balance on a liability account is shown under الأصول. Nothing is netted and the trial balance is unchanged. Demo nakhil: assets 1,630.00, liabilities 1,980.00, equity -350.00, difference 0.00.
 - schema-v28: pk_save_branch refuses a new or changed voucher with no lines or a line whose cents is not a whole positive number (invalid_amount). The client already refused empty, zero, negative and non-numeric amounts (checked on the live form).
 - Deploys: the page reloads once when a new service worker takes control, the worker is registered with updateViaCache none, navigation bypasses the HTTP cache, and old caches are dropped. A plain reload picked up a changed index and sw.js in a local test.
+
+### شاشتا القبض والصرف على نمط Palm Core
+
+- الهاتف: هيدر وتنقل مضغوطان، إجمالي وتفقيط، رصيد قبل وبعد، وضع مباشر أو متعدد، وفوتر إجراءات ثابت.
+- الديسكتوب: رأس بيانات، جدول سطور قابل للتحرير والتصفية، تحديد السطور وإجماليها، شرائح مبلغ، إدراج عدة أطراف، لصق Excel، حساب تعامل سريع، قوالب محلية، مفضلة الخزائن، وبيان تلقائي. لوحة حركة اليوم تعرض مؤشرات الفرع أو الخزينة المختارة وتفلتر المراجعة.
+- لكل نوع شاشة بحث مستقلة بفترات جاهزة ومدى تاريخ وفرز وصفحات وحالتي عرض. التصدير والطباعة حسب الصلاحيات. السند المحفوظ يتيح طباعة A4 أو 80 مم، وفتح معاينة حرارية لبند محدد.
+- ربط القبض هنا بمستحق الاشتراك وتوزيع المبلغ على الأقدم. مرجع المستند يُحفظ أيضًا. فواتير الموردين وأقساطها تحتاج موديول مستحقات قبل ربط الصرف أو توزيعه عليها.
+- توليد ملف PDF على الخادم يتابَع في [#27](https://github.com/islambasyone/palmkids/issues/27).
