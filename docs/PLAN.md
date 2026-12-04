@@ -394,3 +394,17 @@
 - Employees and vouchers still read from the document; they move next, then document reads get restricted.
 - Trap to guard before it bites: a role with edit on children but without `sensitive` would open the edit form
   pre-filled with «—». No role has that combination today.
+
+## Subscriptions as their own table (#22 slice 6, 2026-12-04)
+
+- `supabase/schema-v18.sql`: `pk_subscriptions` (branch, id, child, service, plan, day, total, paid, used,
+  employee, revenue account, `ord`, `payload`) mirroring `operations-v2:<branch>.data.subscriptions`, read
+  through `pk_can_action(branch,'subscriptions','view')`, written only by the split function. Amounts are
+  piastres, like the document.
+- `pk_read_subscriptions(branch)` returns the unit in the document's shape and drops `total` and `paid` for an
+  account without sight of the branch's money screens. `pk_read_units` and `pk_split_fidelity` now cover five
+  units per branch.
+- Live check: a subscription inserted inside a transaction reached the table with its payload intact and
+  `identical = true`, then the transaction was rolled back so no demo money was left behind. Fidelity is
+  25 of 25 across the five branches.
+- Still on the document: bookings, assessments, care notes, family, and the accounting modules.
