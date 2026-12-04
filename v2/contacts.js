@@ -281,6 +281,8 @@
   function searchPhones(api,query) {
     const q=String(digits(query)).replace(/\D/g,"");
     if (q.length<4 || !can(api,"contactView") || !can(api,"attendance")) return [];
+    // the same sensitive-field grant that unmasks the guardian in the child file; without it a number must not reveal who the child is
+    if (!window.PalmStore || !window.PalmStore.allows(api.branchKey,"children","sensitive")) return [];
     const out=[];
     for (const child of api.children||[]) {
       const hit=getContacts(api,"child",child).find(c=>phoneKeys.some(k=>String(digits(c[k])).replace(/\D/g,"").includes(q)));
