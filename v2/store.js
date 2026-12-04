@@ -17,6 +17,9 @@
   var sb = null, uid = null, ctx = null, cacheKey = null;
   var cache = { state: null, versions: {}, gversions: {}, dirty: {}, gdirty: {}, conflicts: {}, gconflicts: {}, grants: {}, ctx: null };
   var lastSent = {}, timer = null, busy = false, frozen = false, status = "off";
+  // Read model (#22): the split tables, in the document's own shape, per branch. Screens prefer this over
+  // the document so field-level security applies; the document stays the write source.
+  var units = {}, unitsBusy = {};
   var chip = null, chipTimer = null;
 
   function el(tag, attrs, html) { var e = document.createElement(tag); for (var k in attrs || {}) e.setAttribute(k, attrs[k]); if (html != null) e.innerHTML = html; return e; }
@@ -209,7 +212,7 @@
           if (/forbidden/.test(m)) { denied = true; lastSent[b] = s; delete cache.dirty[b]; continue; }
           throw r.error;
         }
-        cache.versions[b] = r.data; lastSent[b] = s; delete cache.dirty[b];
+        cache.versions[b] = r.data; lastSent[b] = s; delete cache.dirty[b]; delete units[b];
       }
       for (var j = 0; j < GKEYS.length; j++) {
         var k = GKEYS[j]; if (st[k] == null) continue;
@@ -337,6 +340,7 @@
     var o = JSON.parse(text);
     if (!o || o.app !== "palmkids" || !o.state || !o.state.data) throw new Error("bad file");
     cache.state = o.state;
+    units = {};
     if (ctx) { ctx.branches.forEach(function (b) { cache.dirty[b.id] = true; }); GKEYS.forEach(function (k) { cache.gdirty[k] = true; }); }
     writeCache(); frozen = true;
   }
@@ -400,7 +404,25 @@
     if (s2.error) return null;
     return { url: s2.data.signedUrl, stored: false, sha: hash };
   }
-  window.PalmStore = { branches: branchesList, me: me, allows: allows, canAdmin: canAdmin, load: load, save: save, exportJson: exportJson, importJson: importJson, mode: function () { return "cloud"; }, restoreAndSync: function () { return sync(); },
+  /* ---------- read model (#22) ---------- */
+  function readUnits(branch) { return branch && units[branch] ? units[branch] : null; }
+  function refreshUnits(branch) {
+    if (!sb || !branch) return null;
+    if (units[branch]) return units[branch];
+    if (unitsBusy[branch]) return unitsBusy[branch];
+    unitsBusy[branch] = (async function () {
+      try {
+        var r = await sb.rpc("pk_read_units", { p_branch: branch });
+        if (r.error || !r.data || !r.data.branch) return null;
+        units[branch] = r.data;
+        try { if (typeof window.__pkUnitsReady === "function") window.__pkUnitsReady(branch); } catch (e) {}
+        return r.data;
+      } catch (e) { return null; }
+      finally { delete unitsBusy[branch]; }
+    })();
+    return unitsBusy[branch];
+  }
+  window.PalmStore = { branches: branchesList, me: me, allows: allows, canAdmin: canAdmin, load: load, save: save, exportJson: exportJson, importJson: importJson, mode: function () { return "cloud"; }, restoreAndSync: function () { return sync(); }, readUnits: readUnits, refreshUnits: refreshUnits,
     storageUpload: storageUpload, storageSigned: storageSigned, storageRemove: storageRemove, documentFile: documentFile };
 
   /* ---------- backup buttons in the existing settings dialog ---------- */
@@ -472,7 +494,7 @@
       return;
     }
     var o2 = document.getElementById("pk-auth"); if (o2) o2.remove();
-    await loadScript("mobile-shell.js?v=0.9.0");
+    await loadScript("mobile-shell.js?v=0.9.3");
     await loadScript("searchable-select.js?v=0.9.0");
     ui();
     var pendingConflicts = Object.keys(cache.conflicts || {}).length + Object.keys(cache.gconflicts || {}).length;

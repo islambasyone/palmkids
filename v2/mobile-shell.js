@@ -110,6 +110,22 @@
     (profile==="reception" && state.registry[id].reception) || (profile==="specialist" && profileEmployeeFiles[profile].branch===id));
   if (!allowedBranch(state.branch)) state.branch=Object.keys(branches).find(id=>allowedBranch(id));
   const current = () => state.data[state.branch];
+  /* Read model (#22): children and attendance events come from the split tables, in the document's shape.
+     The document stays the write source, so a row added locally and not yet saved is merged back in. */
+  const unitsFor = branch => (window.PalmStore.readUnits ? window.PalmStore.readUnits(branch) : null);
+  function pickUnit(name) {
+    const read = unitsFor(state.branch);
+    if (!read) return null;
+    const table = read[name] || [], doc = current()[name] || [];
+    if (table.length) return {table, doc};
+    return doc.length ? null : {table, doc};
+  }
+  function mergeUnit(unit, key) {
+    if (!unit.doc.length) return unit.table;
+    const seen = new Set(unit.table.map(key));
+    return unit.table.concat(unit.doc.filter(row => !seen.has(key(row))));
+  }
+  window.__pkUnitsReady = branch => { if (branch === state.branch) render(); };
   function employeeRecord(profile) {
     const file=profileEmployeeFiles[profile];
     const team=state.data[file.branch].modules["team-attendance-v1"];
@@ -416,7 +432,9 @@
           observations:grants.observations?events.filter(e=>e.permission==="observations").length:null};
       });
     },
-    get children(){return current().children;},get events(){return current().events.filter(entry=>can(entry.permission || "attendance",false));},get audit(){return current().audit;},
+    get children(){const unit=pickUnit("children");return unit?mergeUnit(unit,row=>row.id):current().children;},
+    get events(){const unit=pickUnit("events");const list=unit?mergeUnit(unit,row=>[row.childId,row.date,row.time,row.kind].join("|")):current().events;
+      return list.filter(entry=>can(entry.permission || "attendance",false));},get audit(){return current().audit;},
     addChildEvent(id,text,note,permission="attendance",at) {
       const child=current().children.find(item=>item.id===id);
       if (!child || !can(permission,false)) return false;
@@ -786,6 +804,7 @@
     if (!host.childElementCount) host.append(element("p","لا توجد حركات أطفال مسجلة في هذا الفرع.","view-empty"));
   }
   function render() {
+    if (window.PalmStore.refreshUnits) window.PalmStore.refreshUnits(state.branch);
     recordVisit();
     for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close();
     const aliases={"areas-services":"services","areas-care":"care","areas-training":"training"};
