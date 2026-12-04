@@ -442,3 +442,16 @@
   rows from the table and got 12 children with the guardian as «—», 15 events, 3 cash rows and the other branch's
   team emptied; the manager kept the real guardian and 3 employees. اليوم, سجل الحركة and الحضور render on mobile
   for both, no page errors, and no version bump: a writer's read does not push, a reader cannot.
+
+## The money sub-units follow their own screens (#22 slice 9b, 2026-12-04)
+
+- v20 emptied the operations arrays per screen but left `data.accounting` (chart of accounts, entries, sequence)
+  and `data.finance` (treasury boxes, payment methods, voucher preferences) inside the operations module. A
+  read-only account with no accounting screen still received 4.4 KB of accounting and 0.5 KB of finance.
+- `supabase/schema-v21.sql` redefines `pk_read_branch`: `accounting` is kept only for an account with view on any
+  `accounting/*` screen, `finance` only with `accounts` view. Everything else is unchanged.
+- Live check with a temporary viewer on zuhur (deleted afterwards): accounting `{}`, finance `{}`, children 12 with
+  the guardian as «—», 15 events, 3 vouchers, 2 bookings, 3 rooms; اليوم, سجل الحركة and الحضور render on mobile
+  with no page errors.
+- Open question for the owner: `pk_can_view_money` counts the `reports` screen as money, and «مطلع» has `reports`
+  view, so a viewer still receives voucher rows. Not changed pending his answer.
