@@ -541,7 +541,7 @@
       cache.ctx = ctx;
       if (!ctx.member) { showPending(); return; }
       // first sign-in on this device: carry over phase 1 data, upload it if the server is still empty
-      if (!cache.state) { try { var old = JSON.parse(safe.getItem(V1KEY)); if (old && old.data) { cache.state = old; cache.migrated = true; } } catch (e) {} }
+      if (!cache.state) { try { var old = JSON.parse(safe.getItem(V1KEY)); if (plain(old) && plain(old.data)) { cache.state = old; cache.migrated = true; } } catch (e) {} }
       var pr = await pull();
       var empty = pr.docs.length === 0;
       if (cache.state && cache.migrated && empty) { ctx.branches.forEach(function (b) { cache.dirty[b.id] = true; }); GKEYS.forEach(function (k) { cache.gdirty[k] = true; }); }
@@ -554,7 +554,7 @@
       }
     }
     var o2 = document.getElementById("pk-auth"); if (o2) o2.remove();
-    await loadScript("mobile-shell.js?v=0.9.11");
+    await loadScript("mobile-shell.js?v=0.9.12");
     await loadScript("searchable-select.js?v=0.9.0");
     ui();
     var pendingConflicts = Object.keys(cache.conflicts || {}).length + Object.keys(cache.gconflicts || {}).length;

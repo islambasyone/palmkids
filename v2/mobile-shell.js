@@ -99,6 +99,15 @@
   try {state = Object.assign(initial(), JSON.parse(window.PalmStore.load()) || {});
   if (!state.data || typeof state.data!=="object" || Array.isArray(state.data)) state.data = {};
   if (state.registry && (typeof state.registry!=="object" || Array.isArray(state.registry))) state.registry = null;
+  { const isObj=o=>o && typeof o==="object" && !Array.isArray(o);
+    if (!isObj(state.display)) state.display = {};
+    if (typeof state.branch!=="string" || !isObj(state.data[state.branch])) state.branch = Object.keys(state.data)[0] || "nakhil";
+    if (!isObj(state.organizationServices) || !Array.isArray(state.organizationServices.items)) state.organizationServices = initial().organizationServices;
+    for (const id of Object.keys(state.data)) {
+      const b=state.data[id];
+      if (!isObj(b) || !Array.isArray(b.children) || !Array.isArray(b.events)) { if (Object.hasOwn(branches,id)) state.data[id] = newBranch(id); else delete state.data[id]; }
+      else if (!isObj(b.modules)) b.modules = {};
+    } }
   for (const id of Object.keys(branches)) if (!state.data[id]) state.data[id] = newBranch(id);
   state.registry ??= structuredClone(sampleRegistry);
   for (const id of Object.keys(branches)) state.registry[id] ??= structuredClone(sampleRegistry[id]);
