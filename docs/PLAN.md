@@ -6,9 +6,9 @@
 
 **شغال على النسخة الحية** (https://islambasyone.github.io/palmkids/): التطبيق كامل الشاشات على قاعدة Supabase حقيقية، 5 فروع ببيانات تجريبية مستقلة، تسجيل دخول وأدوار (مالك، مدير فرع، محاسب، استقبال، أخصائي، إشراف، مطلع)، صلاحيات لكل شاشة وفعل وفرع، سندات القبض والصرف بنوع رقمي (32/33) وترقيم منفصل، سجل رقابة، مرفقات على التخزين، تصدير Excel، نسخة احتياطية JSON، واستعادة كلمة المرور (محتاجة مزوّد بريد).
 
-**قاعدة البيانات:** `pk_branch_docs` (المصدر)، `pk_children` + `pk_children_view` (بإخفاء الحقول الحساسة)، `pk_child_events`، `pk_employees`، `pk_vouchers`، `pk_documents` + bucket `pk-documents`، `pk_roles`/`pk_role_perms`/`pk_overrides`/`pk_members`، `pk_audit`، و`pk_split_check()` لفحص تطابق المستند مع الجداول (حالياً 0 اختلاف).
+**قاعدة البيانات:** `pk_branch_docs` (المصدر)، `pk_children` + `pk_children_view` (بإخفاء الحقول الحساسة)، `pk_child_events`، `pk_employees` + `pk_employees_view`، `pk_vouchers`، ودوال قراءة بالشكل نفسه (`pk_read_children`/`pk_read_child_events`/`pk_read_employees`/`pk_read_vouchers`)، `pk_documents` + bucket `pk-documents`، `pk_roles`/`pk_role_perms`/`pk_overrides`/`pk_members`، `pk_audit`، و`pk_split_check()` + `pk_split_fidelity()` لفحص تطابق المستند مع الجداول (حالياً 0 اختلاف).
 
-**مفتوح:** #27 المرحلة ب (توليد المستندات على السيرفر بمحرك نص حقيقي)، #22 تحويل الشاشات تقرأ من الجداول المفصولة، #20 مزوّد بريد لاستعادة كلمة المرور. **مقترح لم يُنفذ:** Service Worker عشان التطبيق يفتح بدون إنترنت.
+**مفتوح:** #27 المرحلة ب (توليد المستندات على السيرفر بمحرك نص حقيقي)، #22 تحويل الشاشات تقرأ من `pk_read_*` بدل المستند ثم تقييد قراءة المستند نفسه، #20 مزوّد بريد لاستعادة كلمة المرور. **مقترح لم يُنفذ:** Service Worker عشان التطبيق يفتح بدون إنترنت.
 
 ## مراجعة الوضع الأصلي (قبل التطوير)
 - تطبيق ويب عربي RTL، كله على جهاز المستخدم، بدون سيرفر. ~6,300 سطر JS في 13 ملف + 13 ملف CSS.
@@ -301,6 +301,34 @@
   whether they match. Drift would mean a save path bypassed the trigger (bulk copy, restore, manual SQL).
 - Live result: 20 of 20 checks pass — النخيل 10 أطفال/60 حدثاً/3 موظفين، الزهور 12/15، الياسمين 8/10،
   الندى 9/12، الواحة 6/7، والسندات 0 في كل الفروع.
+
+## Lossless mirror and document-shaped reads (#22 slice 4, 2026-12-04)
+
+- The split tables used to keep only part of each row (a child lost `authorizedPersons`, an employee lost the
+  whole `hr` object, a voucher lost its `lines`), so the app could not read from them without losing data.
+  `supabase/schema-v15.sql` stores every row completely: the typed columns stay the queryable, maskable
+  surface, and `payload` keeps the original document object next to them.
+- `payload` is not granted to clients: table-level SELECT on the four split tables is revoked and only the
+  typed columns are granted, so a signed-in user cannot read the raw row behind the masking.
+- Four read functions return a unit in exactly the document's shape, so a screen can switch to the table
+  without changing how it reads data: `pk_read_children`, `pk_read_child_events`, `pk_read_employees`,
+  `pk_read_vouchers`. Each checks its own screen permission and returns an empty array without it, and each
+  masks by permission: guardian, birth date and authorized persons need `sensitive` on children; `hr` keeps
+  its leaves and balances but drops `pay` and `allowances` without `staff/payroll` view.
+- `pk_split_fidelity()` compares each unit as a whole — the document's own array against the rows the mirror
+  stored, order included — because counts alone cannot catch a mirror that keeps the right number of rows
+  and drops a field. Live result: 20 of 20 identical.
+- Verified live with temporary accounts (all deleted afterwards):
+  - مطلع على فرع الزهور: 12 طفلاً، ولي الأمر «—»، تاريخ الميلاد فاضي، الأشخاص المصرح لهم فاضي، وأحداث الحضور 15،
+    وفرع النخيل رجع صفر.
+  - محاسب على الزهور: 3 موظفين مع `hr` كامل، والسندات 3 بأنواعها ومبالغها، والأطفال مخفيين الحقول الحساسة.
+  - بعد منع `staff/payroll` بـ override: `hr` فقد `pay` و`allowances` وباقي الحقول زي ما هي.
+  - بعد السماح بـ `sensitive`: ولي الأمر والتاريخ رجعوا حقيقيين.
+  - قراءة `payload` أو `select *` من الجداول مباشرة: مرفوضة (`42501`).
+  - التطبيق نفسه: مدير فرع على الزهور دخل، شاشة حضور الأطفال عرضت 12 ملفاً، «تم الحفظ» ظهر، بدون أي خطأ،
+    والفرع الوحيد اللي وصله في الذاكرة هو الزهور.
+  - trigger الحفظ اتجرب بتحديث مستند فرع النخيل جوّه transaction وتراجع: 10 أطفال/60 حدث/3 موظفين/3 سندات.
+- الباقي في #22: تحويل الشاشات تقرأ من `pk_read_*` بدل المستند، وبعدها تقييد قراءة المستند نفسه.
 
 ## Receipt PDF page size (2026-12-04)
 
