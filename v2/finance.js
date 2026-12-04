@@ -9,7 +9,9 @@
   const cash = cents => number.format(cents / 100)+' ج.م.';
   const text = value => String(value ?? '').trim().replace(/[٠-٩]/g,x=>String(x.charCodeAt(0)-1632)).replace(/[۰-۹]/g,x=>String(x.charCodeAt(0)-1776));
   const pennies = amount => Math.round(Number(amount) * 100);
-  const can = (api,grant) => api.can('accounts',false) && (!grant || api.can(grant,false));
+  // Reception holds accounts/receipt and accounts/dues without the accounts overview, so any finance sub-screen grant opens the module.
+  const financeOpen = api => api.can('accounts',false) || ['accounts/receipt','accounts/payment','accounts/dues','accounts/ledger'].some(k=>api.can(k,false));
+  const can = (api,grant) => financeOpen(api) && (!grant || api.can(grant,false));
   const childKey = id => 'child:'+id;
   const toAccount = child => ({id:childKey(child.id),name:child.name,child:String(child.id),active:true});
   const nextId = (data,prefix) => prefix+String(data.next++);
