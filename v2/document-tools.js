@@ -5,7 +5,7 @@
   const money = value => new Intl.NumberFormat('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}).format(Number(value) || 0);
   const keyOf = (api) => String(api.branchKey ?? '');
   const allows = (api, grant) => Boolean(grant && api.can(grant,false));
-  const voucherGrants = {receipt:'voucherReceipt',payment:'voucherPayment'};
+  const voucherGrants = {receipt:'accounts/receipt',payment:'accounts/payment'};
   const journalTypes = new Set(['journal','opening','closing','subscription']);
   const financeType = type => Boolean(voucherGrants[type]) || journalTypes.has(type) || type==='report';
   const requiredGrant = type => type==='closing'?'periodManage':voucherGrants[type];
@@ -191,8 +191,14 @@
     const d=descriptor(context),branch=keyOf(api),profile=api.profile;
     if(!d || !branch || context.branchKey!==api.branchKey || !['share','audit'].includes(kind)) return false;
     const knownFinance=financeType(d.type),required=requiredGrant(d.type);
-    const active=()=>keyOf(api)===branch && api.profile===profile && fileAllowed(api,d) && (!knownFinance || allows(api,'accounts')) && allows(api,d.permission) &&
-      (!required || allows(api,required)) && allows(api,kind==='audit'?'audit':(context.permission || 'voucherPrint')) && (!d.branch || d.branch===api.branch) &&
+    const voucherScreen=voucherGrants[d.type];
+    const permitted=()=>voucherScreen
+      ? kind==='audit' ? allows(api,'audit') && api.act(voucherScreen,'history')
+        : api.act(voucherScreen,'print') && api.act(voucherScreen,'share')
+      : allows(api,kind==='audit'?'audit':(context.permission || 'voucherPrint'));
+    const active=()=>keyOf(api)===branch && api.profile===profile && fileAllowed(api,d) &&
+      (!knownFinance || voucherScreen || allows(api,'accounts')) && allows(api,d.permission) &&
+      (!required || allows(api,required)) && permitted() && (!d.branch || d.branch===api.branch) &&
       (context.canAccess===undefined || typeof context.canAccess==='function' && context.canAccess());
     if(!active()) return false;
     const title=displayTitle(d),voucher=Boolean(voucherGrants[d.type]),noun=documentNoun(d.type);
@@ -203,26 +209,39 @@
     const guard=()=>{if(!ui.node.open) return false;if(active())return true;ui.node.close();return false;};
     if(kind==='audit') {
       const pane=make('section',null,'dt-audit');ui.body.prepend(pane);
-      const data=()=>api.audit.filter(e=>{
+      let serverRows=[];
+      const data=()=>[...serverRows,...api.audit.filter(e=>{
         if(e.branch && e.branch!==api.branch || e.permission && !allows(api,e.permission)) return false;
         const ref=docOf(e);return ref?.type===d.type && String(ref.id)===d.id;
-      });
-      const rows=data(),isJournal=journalTypes.has(d.type);
-      const cards=make('div',null,'dt-history');
-      if(!rows.length) cards.append(make('p',isJournal?'لا توجد أحداث رقابية مسجلة لهذا القيد.':'لا توجد أحداث مسجلة حتى الآن.','dt-hint'));
-      else if(isJournal) {
-        const wrap=make('div',null,'dt-table-scroll'),table=make('table'),head=table.createTHead().insertRow();
-        for(const name of ['التوقيت','المستخدم','الإجراء','العملية','التفاصيل']){const th=make('th',name);th.scope='col';head.append(th);}
-        const body=table.createTBody();
-        for(const e of rows) {const row=body.insertRow();for(const text of [e.time,e.employee,actions[actionCode(e)],e.action,changeDetails(e,api)])row.insertCell().textContent=latin(text);}
-        wrap.append(table);cards.append(wrap);
-      } else {
-        for(const e of rows) {
-          const record=make('article',null,'dt-history-row'),top=make('div');
-          top.append(make('b',e.action),make('time',e.time));record.append(top,make('strong',e.employee),make('p',e.label),make('p',changeDetails(e,api)));
-          cards.append(record);
+      })];
+      const isJournal=journalTypes.has(d.type),cards=make('div',null,'dt-history');
+      function drawHistory() {
+        const rows=data();cards.replaceChildren();
+        if(!rows.length) cards.append(make('p',isJournal?'لا توجد أحداث رقابية مسجلة لهذا القيد.':'لا توجد أحداث مسجلة حتى الآن.','dt-hint'));
+        else if(isJournal) {
+          const wrap=make('div',null,'dt-table-scroll'),table=make('table'),head=table.createTHead().insertRow();
+          for(const name of ['التوقيت','المستخدم','الإجراء','العملية','التفاصيل']){const th=make('th',name);th.scope='col';head.append(th);}
+          const body=table.createTBody();
+          for(const e of rows) {const row=body.insertRow();for(const text of [e.time,e.employee,actions[actionCode(e)],e.action,changeDetails(e,api)])row.insertCell().textContent=latin(text);}
+          wrap.append(table);cards.append(wrap);
+        } else {
+          for(const e of rows) {
+            const record=make('article',null,'dt-history-row'),top=make('div');
+            top.append(make('b',e.action),make('time',e.time));record.append(top,make('strong',e.employee),make('p',e.label),make('p',changeDetails(e,api)));
+            cards.append(record);
+          }
         }
       }
+      drawHistory();
+      if(voucherScreen) window.PalmStore.voucherHistory(branch,voucherScreen,d.id).then(events=>{
+        if(!guard())return;
+        serverRows=events.map(event=>({time:new Date(event.event_at).toLocaleString('en-GB',{timeZone:'Africa/Cairo'}),
+          employee:event.employee,action:event.event_code==='review'?'مراجعة السند':'إلغاء مراجعة السند',
+          label:title,branch:api.branch,document:{type:d.type,id:d.id,number:d.number}}));
+        drawHistory();
+      }).catch(error=>{
+        if(ui.node.open && error?.code!=='PGRST202')note(ui.status,'تعذّر تحميل مراجعات السند من الخادم.');
+      });
       const advanced=make('details',null,'dt-advanced'),advancedHost=make('div');
       advanced.append(make('summary','الرقابة التفصيلية والتصدير'),advancedHost);
       advanced.addEventListener('toggle',()=>{
