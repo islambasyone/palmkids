@@ -295,8 +295,8 @@
       window.PalmFinance.documentButtons(ctx,ctx.data.cash.find(v=>v.id===e.sourceId),controls,{noJournal:true});return;
     }
     if(e.type==='subscription'&&api.can('subscriptions',false))controls.append(btn('عرض الاشتراكات',()=>api.go('subscriptions')));
-    const docType=e.type,docId=e.sourceId||e.id,permission=e.type==='closing'?'periodManage':journalTypes.includes(e.type)&&allowed(api,g)?g:'financeReports';
-    toolsBar(ctx,controls,{type:docType,id:docId,number:e.number,label:documentNames[e.type]+' '+e.number,date:e.date,employee:e.employee,permission,
+    const docKind=e.type,docId=e.sourceId||e.id,permission=e.type==='closing'?'periodManage':journalTypes.includes(e.type)&&allowed(api,g)?g:'financeReports';
+    toolsBar(ctx,controls,{type:docKind,id:docId,number:e.number,label:documentNames[e.type]+' '+e.number,date:e.date,employee:e.employee,permission,
       lines:e.lines.map(l=>({label:lineName(l),value:(l.debit?'مدين '+fmt(l.debit):'دائن '+fmt(l.credit))})),totals:'مدين '+fmt(dr)+' · دائن '+fmt(cr)},paper);
   }
   function entriesScreen(ctx) {
