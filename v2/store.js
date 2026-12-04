@@ -15,7 +15,7 @@
     removeItem: function (k) { try { if (local) local.removeItem(k); } catch (e) {} delete mem[k]; }
   };
   var sb = null, uid = null, ctx = null, cacheKey = null;
-  var cache = { state: null, versions: {}, gversions: {}, dirty: {}, gdirty: {}, conflicts: {}, gconflicts: {}, grants: {}, ctx: null, readonly: {} };
+  var cache = { state: null, versions: {}, gversions: {}, dirty: {}, gdirty: {}, conflicts: {}, gconflicts: {}, grants: {}, ctx: null, readonly: {}, stamps: {} };
   var lastSent = {}, timer = null, busy = false, frozen = false, status = "off", offlineMode = false;
   // Read model (#22): the split tables, in the document's own shape, per branch. Screens prefer this over
   // the document so field-level security applies; the document stays the write source.
@@ -156,7 +156,7 @@
   /* ---------- cache ---------- */
   // A cache written by an older build can miss a container the current code assigns into (versions, dirty, conflicts...).
   // Always hand the rest of the app a complete shape, whatever the stored copy looks like.
-  var CACHE_MAPS = ["versions", "gversions", "dirty", "gdirty", "conflicts", "gconflicts", "grants", "readonly"];
+  var CACHE_MAPS = ["versions", "gversions", "dirty", "gdirty", "conflicts", "gconflicts", "grants", "readonly", "stamps"];
   function plain(o) { return o && typeof o === "object" && !Array.isArray(o); }
   function completeCache(c) {
     CACHE_MAPS.forEach(function (k) { if (!plain(c[k])) c[k] = {}; });
@@ -169,22 +169,21 @@
   function writeCache() { try { safe.setItem(cacheKey, JSON.stringify(cache)); } catch (e) { /* quota */ } }
 
   /* ---------- pull ---------- */
-  function mergeStamps(doc, server) {
-    var changed = false;
-    function rows(d, path) { var x = d; for (var i = 0; i < path.length && x; i++) x = x[path[i]]; return Array.isArray(x) ? x : null; }
-    var mods = (doc && doc.modules) || {}, smods = (server && server.modules) || {};
-    Object.keys(mods).forEach(function (k) {
-      if (k.indexOf("operations-v2:") !== 0 || !smods[k]) return;
-      [["data", "cash"], ["data", "accounting", "entries"]].forEach(function (p) {
-        var mine = rows(mods[k], p), theirs = rows(smods[k], p);
-        if (!mine || !theirs) return;
-        mine.forEach(function (r) {
-          if (!r || typeof r !== "object" || r.stamp) return;
-          for (var i = 0; i < theirs.length; i++) if (theirs[i] && theirs[i].id === r.id && theirs[i].stamp) { r.stamp = theirs[i].stamp; changed = true; break; }
-        });
+  // Server stamps (time, user, IP, device) of vouchers and journal entries, kept beside the document so the app's own copy never has to carry them
+  function collectStamps(branch, server) {
+    var smods = (server && server.modules) || {}, out = cache.stamps[branch] = cache.stamps[branch] || {}, any = false;
+    Object.keys(smods).forEach(function (k) {
+      if (k.indexOf("operations-v2:") !== 0 || !smods[k] || !smods[k].data) return;
+      var d = smods[k].data;
+      [d.cash, d.accounting && d.accounting.entries].forEach(function (list) {
+        if (Array.isArray(list)) list.forEach(function (r) { if (r && r.id && r.stamp) { out[r.id] = r.stamp; any = true; } });
       });
     });
-    return changed;
+    return any;
+  }
+  function stampOf(branch, id) {
+    var m = cache.stamps && cache.stamps[branch];
+    return (m && m[id]) || null;
   }
   async function pull() {
     // No client reads the stored row: the server sends the composed document for every branch this account may
@@ -207,6 +206,7 @@
     var st = cache.state || {};
     st.data = st.data || {};
     var conflicts = [];
+    rows.forEach(function (r) { collectStamps(r.branch_id, r.doc); });
     rows.forEach(function (r) {
       var baseV = cache.versions[r.branch_id];
       if (cache.dirty[r.branch_id] && baseV === r.version) return; // local edits on top of the same version: keep, will push
@@ -256,7 +256,7 @@
         // the server stamps new vouchers and journal entries (time, user, IP, device): bring the stamps back without marking anything dirty
         try {
           var back = await sb.rpc("pk_read_branch", { p_branch: b });
-          if (!back.error && back.data && stable(doc) === s && mergeStamps(doc, back.data)) lastSent[b] = stable(doc);
+          if (!back.error && back.data) collectStamps(b, back.data);
         } catch (e) { /* the stamps arrive with the next refresh */ }
       }
       for (var j = 0; j < GKEYS.length; j++) {
@@ -474,7 +474,7 @@
     })();
     return unitsBusy[branch];
   }
-  window.PalmStore = { branches: branchesList, me: me, allows: allows, canAdmin: canAdmin, load: load, save: save, exportJson: exportJson, importJson: importJson, mode: function () { return "cloud"; }, restoreAndSync: function () { return sync(); }, readUnits: readUnits, refreshUnits: refreshUnits,
+  window.PalmStore = { stampOf: stampOf, branches: branchesList, me: me, allows: allows, canAdmin: canAdmin, load: load, save: save, exportJson: exportJson, importJson: importJson, mode: function () { return "cloud"; }, restoreAndSync: function () { return sync(); }, readUnits: readUnits, refreshUnits: refreshUnits,
     storageUpload: storageUpload, storageSigned: storageSigned, storageRemove: storageRemove, documentFile: documentFile };
 
   /* ---------- backup buttons in the existing settings dialog ---------- */

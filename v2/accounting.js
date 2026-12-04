@@ -280,7 +280,7 @@
     if(!e||!entryReadable(ctx,e.type)){host.append(el('p','المستند غير متاح في الفرع أو للصلاحية الحالية.'));return;}
     const paper=section(host,'');paper.classList.add('ac-paper');paper.append(el('h2',documentNames[e.type]+' · نوع '+docType(e.type)+' · رقم '+e.number),el('p',api.branch+' · '+e.date));
     // header (who, when, where from, which voucher) then details (the lines), like a header table plus a details table
-    const voucher=e.sourceId?(ctx.data.cash||[]).find(v=>v.id===e.sourceId):null,stamp=(voucher&&voucher.stamp)||e.stamp||null,none='غير مسجل (سجل قبل تفعيل البصمة)';
+    const voucher=e.sourceId?(ctx.data.cash||[]).find(v=>v.id===e.sourceId):null,stamp=(voucher&&voucher.stamp)||e.stamp||(window.PalmStore&&window.PalmStore.stampOf?window.PalmStore.stampOf(api.branchKey,e.sourceId||e.id):null)||null,none='غير مسجل (سجل قبل تفعيل البصمة)';
     const when=stamp&&stamp.at?new Date(stamp.at):null,okWhen=when&&!isNaN(when);
     const fmtPart=o=>okWhen?new Intl.DateTimeFormat('en-GB',{timeZone:'Africa/Cairo',...o}).format(when):none;
     const device=stamp&&stamp.device?(()=>{const u=stamp.device,os=/Android/i.test(u)?'Android':/iPhone|iPad|iOS/i.test(u)?'iPhone/iPad':/Windows/i.test(u)?'Windows':/Mac OS/i.test(u)?'Mac':/Linux/i.test(u)?'Linux':'جهاز آخر',b=/Edg\//.test(u)?'Edge':/Chrome\//.test(u)?'Chrome':/Firefox\//.test(u)?'Firefox':/Safari\//.test(u)?'Safari':'';return os+(b?' · '+b:'');})():none;
