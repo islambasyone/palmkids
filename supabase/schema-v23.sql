@@ -23,4 +23,5 @@ grant execute on function pk_branch_versions() to authenticated;
 
 drop policy if exists doc_sel on pk_branch_docs;
 create policy doc_sel on pk_branch_docs for select to authenticated
-  using (exists (select 1 from pk_members m where m.user_id = auth.uid() and m.is_owner));
+  using (exists (select 1 from pk_members m join pk_roles r on r.id = m.role_id
+                where m.user_id = auth.uid() and r.is_owner));

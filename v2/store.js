@@ -199,7 +199,7 @@
     });
     if (!Object.keys(st.data).length && Object.keys(st).length === 1) st = null;
     cache.state = st;
-    return { docs: d.data, glob: g.data, conflicts: conflicts };
+    return { docs: rows, glob: g.data, conflicts: conflicts };
   }
 
   /* ---------- push ---------- */
