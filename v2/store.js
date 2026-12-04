@@ -527,6 +527,20 @@
       ctx = cache.ctx; offlineMode = true; return true;
     } catch (e) { return false; }
   }
+  // Drop this device's saved copy and the offline shell, keep a backup of any unsent edits, then start clean from the server.
+  async function repairAndReload() {
+    try { sessionStorage.setItem("pk-repaired", "1"); } catch (x) {}
+    try {
+      if (cacheKey) {
+        var raw = safe.getItem(cacheKey);
+        if (raw && /"dirty":\{[^}]/.test(raw)) safe.setItem("palmkids.backup." + Date.now(), raw);
+        safe.removeItem(cacheKey);
+      }
+    } catch (x) {}
+    try { if (navigator.serviceWorker) { var regs = await navigator.serviceWorker.getRegistrations(); for (var i = 0; i < regs.length; i++) await regs[i].unregister(); } } catch (x) {}
+    try { if (window.caches) { var ks = await caches.keys(); for (var j = 0; j < ks.length; j++) await caches.delete(ks[j]); } } catch (x) {}
+    location.reload();
+  }
   async function start() {
     try {
       if (!window.supabase || !CFG.SUPABASE_URL) throw new Error("config");
@@ -548,18 +562,23 @@
       writeCache();
     } catch (e) {
       if (!(offlineLike(e) && enterOffline())) {
-      var o = card('<h2 style="margin:0 0 8px;font-size:18px">مشكلة في الاتصال</h2><p style="font-size:14px;line-height:1.7">' + esc(errText(e)) + '</p><button id="pk-rf" style="' + BTN + '">إعادة المحاولة</button>');
+      // A start-up failure that is not the network is a broken stored copy or a stale shell: repair once on our own.
+      var where = ""; try { where = String((e && e.stack) || "").split("\n").slice(0, 4).join(" | ").replace(/https?:\/\/[^/]+\/[^ ]*\//g, ""); } catch (x) {}
+      try { safe.setItem("palmkids.lastError", JSON.stringify({ at: new Date().toISOString(), message: String((e && e.message) || e), where: where })); } catch (x) {}
+      if (!offlineLike(e) && e && e.name === "TypeError" && !sessionStorage.getItem("pk-repaired")) { repairAndReload(); return; }
+      var o = card('<h2 style="margin:0 0 8px;font-size:18px">مشكلة في الاتصال</h2><p style="font-size:14px;line-height:1.7">' + esc(errText(e)) + '</p><p dir="ltr" style="font-size:11px;color:#5b7370;word-break:break-all">' + esc(where) + '</p><button id="pk-rf" style="' + BTN + '">إعادة المحاولة</button><button id="pk-rp" style="' + BTN + ';background:#e1f1ed;color:#096568">إصلاح النسخة المحفوظة على هذا الجهاز</button>');
       o.querySelector("#pk-rf").addEventListener("click", function () { location.reload(); });
+      o.querySelector("#pk-rp").addEventListener("click", function () { repairAndReload(); });
       return;
       }
     }
     var o2 = document.getElementById("pk-auth"); if (o2) o2.remove();
     await loadScript("mobile-shell.js?v=0.9.12");
     await loadScript("searchable-select.js?v=0.9.0");
-    ui();
+    try { ui(); } catch (e) { try { safe.setItem("palmkids.lastError", JSON.stringify({ at: new Date().toISOString(), phase: "ui", message: String(e && e.message), stack: String(e && e.stack).slice(0, 600) })); } catch (x) {} console.error("PalmKids ui", e); }
     var pendingConflicts = Object.keys(cache.conflicts || {}).length + Object.keys(cache.gconflicts || {}).length;
     if (offlineMode) setStatus("offlineview"); else if (pendingConflicts) { frozen = true; setStatus("conflict"); } else setStatus("saved");
-    securityRoute();
+    try { securityRoute(); } catch (e) { console.error("PalmKids route", e); try { safe.setItem("palmkids.lastError", JSON.stringify({ at: new Date().toISOString(), phase: "route", message: String(e && e.message), stack: String(e && e.stack).slice(0, 600) })); } catch (x) {} }
     if (Object.keys(cache.dirty).length || Object.keys(cache.gdirty).length) scheduleSync(); else { ctx.branches.forEach(function (b) { if (cache.state.data && cache.state.data[b.id]) lastSent[b.id] = stable(cache.state.data[b.id]); }); GKEYS.forEach(function (k) { if (cache.state[k] != null) lastSent["g:" + k] = stable(cache.state[k]); }); }
     setInterval(poll, 30000);
   }

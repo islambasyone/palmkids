@@ -1,6 +1,6 @@
 /* PalmKids offline shell. Caches the app files only. Data requests (Supabase) are never cached here and no
    write is ever queued or replayed by this worker: the page itself decides what an offline session may do. */
-const CACHE = "pk-shell-v1";
+const CACHE = "pk-shell-v2";
 const HOME = "index.html";
 
 async function precache() {
@@ -34,7 +34,7 @@ self.addEventListener("fetch", e => {
       const cache = await caches.open(CACHE);
       try {
         const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 5000);
-        const r = await fetch(req, { signal: ctl.signal }); clearTimeout(t);
+        const r = await fetch(req, { signal: ctl.signal, cache: "no-store" }); clearTimeout(t);
         if (r.ok) cache.put(HOME, r.clone());
         return r;
       } catch (err) {
