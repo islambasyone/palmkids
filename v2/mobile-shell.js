@@ -111,14 +111,17 @@
   if (!allowedBranch(state.branch)) state.branch=Object.keys(branches).find(id=>allowedBranch(id));
   const current = () => state.data[state.branch];
   /* Read model (#22): children and attendance events come from the split tables, in the document's shape.
-     The document stays the write source, so a row added locally and not yet saved is merged back in. */
+     The document stays the write source. Counts decide which side is current: equal counts means the mirror is
+     in step, a longer document means an addition that has not saved yet (merged in), a shorter one means a
+     deletion that has not saved yet (the document wins, so a removed row does not linger). */
   const unitsFor = branch => (window.PalmStore.readUnits ? window.PalmStore.readUnits(branch) : null);
   function pickUnit(name) {
     const read = unitsFor(state.branch);
     if (!read) return null;
     const table = read[name] || [], doc = current()[name] || [];
-    if (table.length) return {table, doc};
-    return doc.length ? null : {table, doc};
+    if (!table.length) return doc.length ? null : {table, doc: []};
+    if (doc.length === table.length) return {table, doc: []};
+    return doc.length > table.length ? {table, doc} : null;
   }
   function mergeUnit(unit, key) {
     if (!unit.doc.length) return unit.table;

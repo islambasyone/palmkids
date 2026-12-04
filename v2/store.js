@@ -494,7 +494,7 @@
       return;
     }
     var o2 = document.getElementById("pk-auth"); if (o2) o2.remove();
-    await loadScript("mobile-shell.js?v=0.9.4");
+    await loadScript("mobile-shell.js?v=0.9.5");
     await loadScript("searchable-select.js?v=0.9.0");
     ui();
     var pendingConflicts = Object.keys(cache.conflicts || {}).length + Object.keys(cache.gconflicts || {}).length;
