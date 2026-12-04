@@ -550,3 +550,8 @@ Walked a new reception account on zuhur on mobile (account deleted afterwards). 
 - On the public V2 app, reload displayed «مشكلة في الاتصال» with `Cannot set properties of undefined (setting 'nakhil')`. Clicking «إعادة المحاولة» dismissed the banner only briefly; it returned on another route attempt or page load.
 - Reproduced from a fresh tab: the day dashboard rendered initially, then the first attempt to open Attendance triggered the same error and navigation did not complete. No business data was changed during this reproduction.
 - Opened [Issue #32](https://github.com/islambasyone/palmkids/issues/32) to investigate branch-scoped initialization and retry behavior. This blocks further live screen traversal in the affected session; resume the route-by-route audit after the initialization failure is fixed. Do not clear browser storage as a workaround because that could discard the owner’s local state.
+
+## #32 stale local cache broke sign-in (2026-12-04)
+- Cause: `readCache` handed the app whatever an older build had stored. A stored copy missing `versions`, `dirty`, `conflicts` and so on made the first branch assignment throw (reproduced: missing `versions` gave "Cannot read properties of undefined (reading 'nada')" on the connection banner), and the banner then returned on every load because the bad copy was written back.
+- Fix: `completeCache` rebuilds every container on load; the shell also guards a stored state without a usable `data`/`registry`.
+- Verified live with owner, branch_manager and reception accounts on nakhil, with a stale cache injected before load: no banner, no console errors, day, attendance, movement log and child file open.
