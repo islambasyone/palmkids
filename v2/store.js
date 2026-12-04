@@ -172,11 +172,15 @@
         cache.conflicts[r.branch_id] = { doc: st.data[r.branch_id], base: baseV || 0, at: new Date().toISOString(), name: (ctx.branches.find(function (x) { return x.id === r.branch_id; }) || {}).name || r.branch_id };
       }
       st.data[r.branch_id] = r.doc; cache.versions[r.branch_id] = r.version; delete cache.dirty[r.branch_id];
+      // Remember what the server already has, so a plain sign-in (a read) does not push the same document
+      // back and bump its version for everyone else.
+      lastSent[r.branch_id] = stable(r.doc);
     });
     g.data.forEach(function (r) {
       if (cache.gdirty[r.key] && cache.gversions[r.key] === r.version) return;
       if (cache.gdirty[r.key] && cache.gversions[r.key] !== r.version) cache.gconflicts[r.key] = { value: st[r.key], base: cache.gversions[r.key] || 0, at: new Date().toISOString() };
       st[r.key] = r.value; cache.gversions[r.key] = r.version; delete cache.gdirty[r.key];
+      lastSent["g:" + r.key] = stable(r.value);
     });
     if (!Object.keys(st.data).length && Object.keys(st).length === 1) st = null;
     cache.state = st;
