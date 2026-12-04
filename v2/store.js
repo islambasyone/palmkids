@@ -16,7 +16,7 @@
   };
   var sb = null, uid = null, ctx = null, cacheKey = null;
   var cache = { state: null, versions: {}, gversions: {}, dirty: {}, gdirty: {}, conflicts: {}, gconflicts: {}, grants: {}, ctx: null, readonly: {} };
-  var lastSent = {}, timer = null, busy = false, frozen = false, status = "off";
+  var lastSent = {}, timer = null, busy = false, frozen = false, status = "off", offlineMode = false;
   // Read model (#22): the split tables, in the document's own shape, per branch. Screens prefer this over
   // the document so field-level security applies; the document stays the write source.
   var units = {}, unitsBusy = {};
@@ -26,14 +26,14 @@
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
 
   /* ---------- status chip ---------- */
-  var LABELS = { saved: "تم الحفظ", saving: "جاري الحفظ…", offline: "غير متصل: محفوظ على الجهاز", conflict: "تعارض: نسختك محفوظة — اضغط للمراجعة", update: "فيه تحديث: اضغط للتحديث", denied: "لا تملك صلاحية الحفظ" };
+  var LABELS = { saved: "تم الحفظ", saving: "جاري الحفظ…", offline: "غير متصل: تعديلاتك لم تُرفع بعد، اضغط لرفعها", conflict: "تعارض: نسختك محفوظة — اضغط للمراجعة", update: "فيه تحديث: اضغط للتحديث", denied: "لا تملك صلاحية الحفظ", offlineview: "غير متصل: عرض آخر بيانات محفوظة فقط، التعديل متوقف", back: "عاد الاتصال: اضغط للتحديث" };
   function setStatus(s) {
     status = s;
     if (!chip) {
       chip = el("button", { type: "button", id: "pk-chip" });
       chip.style.cssText = "position:fixed;left:8px;bottom:84px;z-index:2147483000;font:600 12px Cairo,system-ui,sans-serif;padding:6px 10px;border-radius:999px;border:1px solid #cfdad6;background:#fff;color:#16302f;box-shadow:0 1px 4px rgba(0,0,0,.12);opacity:.92";
       chip.addEventListener("click", function () {
-        if (status === "update") { location.reload(); return; }
+        if (status === "update" || status === "back") { location.reload(); return; }
         if (status === "conflict") { showConflictPanel(); return; }
         if (status === "offline") { scheduleSync(); }
       });
@@ -41,7 +41,7 @@
     }
     chip.textContent = LABELS[s] || s;
     chip.style.background = (s === "saved" || s === "saving") ? "#fff" : "#fff4e0";
-    chip.style.pointerEvents = (s === "saved" || s === "saving") ? "none" : "auto";
+    chip.style.pointerEvents = (s === "saved" || s === "saving" || s === "offlineview") ? "none" : "auto";
     chip.style.display = "";
     if (chipTimer) clearTimeout(chipTimer);
     if (s === "saved") chipTimer = setTimeout(function () { chip.style.display = "none"; }, 2500);
@@ -207,7 +207,7 @@
   function stable(o) { return JSON.stringify(o); }
   function scheduleSync() { if (timer) clearTimeout(timer); timer = setTimeout(sync, 900); }
   async function sync() {
-    if (busy || !sb || !ctx) return;
+    if (busy || !sb || !ctx || offlineMode) return;
     busy = true; setStatus("saving");
     var st = cache.state || {}, denied = false, offline = false, conflict = false;
     try {
@@ -251,13 +251,15 @@
       GKEYS.forEach(function (k) { if (cache.gdirty[k] && stc[k] != null) cache.gconflicts[k] = { value: stc[k], base: cache.gversions[k] || 0, at: at }; });
       setStatus("conflict"); frozen = true; cache.dirty = {}; cache.gdirty = {}; writeCache(); return;
     }
-    if (offline) { setStatus("offline"); setTimeout(scheduleSync, 15000); return; }
+    if (offline) { setStatus("offline"); return; }
     setStatus(denied ? "denied" : "saved");
   }
-  window.addEventListener("online", function () { if (sb) scheduleSync(); });
+  // Coming back online never uploads anything by itself: the chip asks the user to tap.
+  window.addEventListener("online", function () { if (offlineMode) setStatus("back"); else if (status === "offline") setStatus("offline"); });
+  window.addEventListener("offline", function () { if (!offlineMode && ctx && (Object.keys(cache.dirty).length || Object.keys(cache.gdirty).length)) setStatus("offline"); });
 
   async function poll() {
-    if (!sb || !ctx || frozen) return;
+    if (!sb || !ctx || frozen || offlineMode) return;
     try {
       var d = await sb.rpc("pk_branch_versions");
       if (d.error) return;
@@ -337,7 +339,7 @@
   /* ---------- PalmStore API used by mobile-shell.js ---------- */
   function load() { return cache.state ? JSON.stringify(cache.state) : null; }
   function save(text) {
-    if (frozen) return "session";
+    if (frozen || offlineMode) return "session";
     var st; try { st = JSON.parse(text); } catch (e) { return "memory"; }
     var prev = cache.state || {};
     cache.state = st;
@@ -362,7 +364,9 @@
     var email = (ctx && ctx.email) || "";
     return { name: email ? email.split("@")[0] : "مستخدم", email: email, role: (ctx && ctx.roles && ctx.roles.length ? ctx.roles.join("، ") : "موظف"), owner: !!(ctx && ctx.owner) };
   }
+  var WRITE_ACTIONS = { save: 1, edit: 1, delete: 1, review: 1, unreview: 1, approve: 1, unapprove: 1, assign: 1, import: 1, restore: 1, cancel: 1, attach: 1, lock: 1, share: 1 };
   function allows(branch, screen, action) {
+    if (offlineMode && WRITE_ACTIONS[action]) return false;
     if (!ctx) return true;
     if (ctx.owner) return true;
     var g = cache.grants && cache.grants[branch]; var a = g && g[screen];
@@ -483,10 +487,24 @@
   window.addEventListener("hashchange", securityRoute);
   /* ---------- start ---------- */
   function loadScript(src) { return new Promise(function (res, rej) { var s = document.createElement("script"); s.src = src; s.onload = res; s.onerror = function () { rej(new Error("load " + src)); }; s.async = false; document.body.appendChild(s); }); }
+  function offlineLike(e) { return !navigator.onLine || /failed to fetch|networkerror|load failed|network request failed/i.test(String((e && e.message) || e)); }
+  // No network: open from what this device saved last time, read only. Needs a previous sign-in on this device.
+  function enterOffline() {
+    try {
+      var raw = null;
+      for (var i = 0; i < window.localStorage.length; i++) { var k = window.localStorage.key(i); if (/^sb-.*-auth-token$/.test(k)) raw = window.localStorage.getItem(k); }
+      var a = raw && JSON.parse(raw), id = a && ((a.user && a.user.id) || (a.currentSession && a.currentSession.user && a.currentSession.user.id));
+      if (!id) return false;
+      uid = id; cacheKey = "palmkids.v2." + uid; readCache();
+      if (!cache.state || !cache.ctx || !cache.ctx.member) return false;
+      ctx = cache.ctx; offlineMode = true; return true;
+    } catch (e) { return false; }
+  }
   async function start() {
     try {
       if (!window.supabase || !CFG.SUPABASE_URL) throw new Error("config");
       sb = window.supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY, { auth: { storage: safe, persistSession: true, autoRefreshToken: true } });
+      if (!navigator.onLine) throw new Error("Failed to fetch");
       var user = await authFlow(); uid = user.id; cacheKey = "palmkids.v2." + uid;
       readCache();
       var c = await sb.rpc("pk_my_context");
@@ -502,16 +520,18 @@
       if (cache.state && cache.migrated && empty) { ctx.branches.forEach(function (b) { cache.dirty[b.id] = true; }); GKEYS.forEach(function (k) { cache.gdirty[k] = true; }); }
       writeCache();
     } catch (e) {
+      if (!(offlineLike(e) && enterOffline())) {
       var o = card('<h2 style="margin:0 0 8px;font-size:18px">مشكلة في الاتصال</h2><p style="font-size:14px;line-height:1.7">' + esc(errText(e)) + '</p><button id="pk-rf" style="' + BTN + '">إعادة المحاولة</button>');
       o.querySelector("#pk-rf").addEventListener("click", function () { location.reload(); });
       return;
+      }
     }
     var o2 = document.getElementById("pk-auth"); if (o2) o2.remove();
     await loadScript("mobile-shell.js?v=0.9.6");
     await loadScript("searchable-select.js?v=0.9.0");
     ui();
     var pendingConflicts = Object.keys(cache.conflicts || {}).length + Object.keys(cache.gconflicts || {}).length;
-    if (pendingConflicts) { frozen = true; setStatus("conflict"); } else setStatus("saved");
+    if (offlineMode) setStatus("offlineview"); else if (pendingConflicts) { frozen = true; setStatus("conflict"); } else setStatus("saved");
     securityRoute();
     if (Object.keys(cache.dirty).length || Object.keys(cache.gdirty).length) scheduleSync(); else { ctx.branches.forEach(function (b) { if (cache.state.data && cache.state.data[b.id]) lastSent[b.id] = stable(cache.state.data[b.id]); }); GKEYS.forEach(function (k) { if (cache.state[k] != null) lastSent["g:" + k] = stable(cache.state[k]); }); }
     setInterval(poll, 30000);
