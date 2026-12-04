@@ -169,6 +169,23 @@
   function writeCache() { try { safe.setItem(cacheKey, JSON.stringify(cache)); } catch (e) { /* quota */ } }
 
   /* ---------- pull ---------- */
+  function mergeStamps(doc, server) {
+    var changed = false;
+    function rows(d, path) { var x = d; for (var i = 0; i < path.length && x; i++) x = x[path[i]]; return Array.isArray(x) ? x : null; }
+    var mods = (doc && doc.modules) || {}, smods = (server && server.modules) || {};
+    Object.keys(mods).forEach(function (k) {
+      if (k.indexOf("operations-v2:") !== 0 || !smods[k]) return;
+      [["data", "cash"], ["data", "accounting", "entries"]].forEach(function (p) {
+        var mine = rows(mods[k], p), theirs = rows(smods[k], p);
+        if (!mine || !theirs) return;
+        mine.forEach(function (r) {
+          if (!r || typeof r !== "object" || r.stamp) return;
+          for (var i = 0; i < theirs.length; i++) if (theirs[i] && theirs[i].id === r.id && theirs[i].stamp) { r.stamp = theirs[i].stamp; changed = true; break; }
+        });
+      });
+    });
+    return changed;
+  }
   async function pull() {
     // No client reads the stored row: the server sends the composed document for every branch this account may
     // open, together with its version and whether the account may save it.
@@ -236,6 +253,11 @@
           throw r.error;
         }
         cache.versions[b] = r.data; lastSent[b] = s; delete cache.dirty[b]; delete units[b];
+        // the server stamps new vouchers and journal entries (time, user, IP, device): bring the stamps back without marking anything dirty
+        try {
+          var back = await sb.rpc("pk_read_branch", { p_branch: b });
+          if (!back.error && back.data && stable(doc) === s && mergeStamps(doc, back.data)) lastSent[b] = stable(doc);
+        } catch (e) { /* the stamps arrive with the next refresh */ }
       }
       for (var j = 0; j < GKEYS.length; j++) {
         var k = GKEYS[j]; if (st[k] == null) continue;
