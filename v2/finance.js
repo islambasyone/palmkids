@@ -432,8 +432,9 @@
     const treasuryBefore=el('b'),treasuryAfter=el('b');
     for(const [lbl,val] of [['رصيد الخزينة',treasuryBefore],['بعد ال'+title,treasuryAfter]]){const part=el('span',lbl+' ');part.append(val);strip.append(part);}
     const card=el('section',null,'vch-card-compact fin-counterparty'),counter=el('div',null,'fin-account');form.append(card);card.append(counter);
-    const partyLabel=flow==='receipt'?'استلمنا من (الحساب / العميل)':'صرفنا إلى (الحساب / المورد)';
-    const account=field(counter,partyLabel,choices('account',[['',partyLabel],...opts(pools.accounts)]));
+    const partyLabel=window.PalmVoucherWorkspace.partyLabel(flow);
+    const account=field(counter,partyLabel,window.PalmVoucherWorkspace.partySelect(flow,pools.accounts));
+    account.name='account';
     const acctHistory=el('div',null,'fin-account-history'),cbal=el('p',null,'live-bal-badge'),last=el('p',null,'fin-last');acctHistory.append(cbal,last);card.append(acctHistory);
     const previousRows=()=>activeRows(data).filter(v=>v!==existing);
     const partyHistory=()=>previousRows().filter(r=>r.lines.some(l=>l.account===account.value)).sort((a,b)=>b.date.localeCompare(a.date) || b.no-a.no);
@@ -472,9 +473,10 @@
     const staff=field(extra,'الموظف / المندوب',choices('assignee',[['','بدون تعيين'],...staffOptions(existing?.assignee,existing?.assigneeName)],existing?.assignee));
     staff.parentElement.hidden=staff.options.length===1;
     const manual=field(extra,'رقم الإيصال اليدوي',input('manual','text',existing?.manual || ''));manual.maxLength=30;
-    const invoiceRef=field(extra,'رقم الفاتورة أو المستند المرجعي',input('invoiceRef','text',existing?.invoiceRef || ''));invoiceRef.maxLength=50;
+    const invoiceRef=field(extra,'مستند مرجعي (اختياري)',input('invoiceRef','text',existing?.invoiceRef || ''));
+    invoiceRef.placeholder='رقم المستند عند وجوده';invoiceRef.maxLength=50;
     const notes=field(extra,'ملاحظات السند',input('notes','text',existing?.notes || ''));notes.maxLength=400;
-    const plan=field(extra,'اشتراكات الطرف المتاحة',choices('subscription',[['','بدون ربط باشتراك']]));
+    const plan=field(extra,'اشتراك الطفل (اختياري)',choices('subscription',[['','بدون ربط باشتراك']]));
     const due=el('p',null,'fin-last');extra.append(due);
     const method=field(extra,'طريقة الدفع',choices('method',[['','اختر طريقة الدفع'],...opts(pools.methods)],existing?.method || f.defaults.methods),true);
     const reference=field(extra,'مرجع عملية الدفع',input('reference','text',existing?.reference || ''));reference.maxLength=100;
@@ -619,7 +621,7 @@
       ...(row.notes?[['الملاحظات',row.notes]]:[])]);
     const table=el('table',null,'fin-table');table.append(el('caption','بنود السند'));const head=table.createTHead().insertRow();
     const linePrint=!official && voucherAction(ctx.api,row.flow,'print');
-    for(const col of ['الطرف والبيان','المبلغ',...(linePrint?['إيصال']:[])]) {const th=el('th',col);th.scope='col';head.append(th);}
+    for(const col of [window.PalmVoucherWorkspace.partyLabel(row.flow)+' والبيان','المبلغ',...(linePrint?['إيصال']:[])]) {const th=el('th',col);th.scope='col';head.append(th);}
     const body=table.createTBody();
     for(const [index,line] of row.lines.entries()) {
       const tr=body.insertRow(),cell=tr.insertCell();cell.append(el('strong',line.accountName));

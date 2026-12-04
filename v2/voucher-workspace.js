@@ -19,6 +19,21 @@
     if(value!=null)node.value=value;
     return node;
   }
+  const partyLabel=flow=>flow==='receipt'?'حساب الطفل أو الإيراد':'حساب المستفيد أو المصروف';
+
+  function partySelect(flow,accounts,value=''){
+    const control=select([['','اختر '+partyLabel(flow)]]);
+    const families=make('optgroup'),general=make('optgroup');
+    families.label=flow==='receipt'?'حسابات الأطفال والأسر':'استردادات الأسر';
+    general.label=flow==='receipt'?'الإيرادات والحسابات الأخرى':'المصروفات والحسابات الأخرى';
+    general.dataset.generalAccounts='';
+    for(const account of accounts)(account.child?families:general).append(new Option(account.name,account.id));
+    if(flow==='receipt')control.append(families,general);
+    else control.append(general,families);
+    for(const group of [families,general])group.hidden=!group.children.length;
+    control.value=value;
+    return control;
+  }
   function input(type,value=''){
     const node=make('input');node.type=type;node.value=value;return node;
   }
@@ -43,7 +58,7 @@
       limit=field(fields,'لكل صفحة',select([['10','10'],['25','25'],['50','50'],['100','100']],'25')),
       layout=field(fields,'عرض',select([['cards','بطاقات'],['table','جدول']],matchMedia('(min-width:64rem)').matches?'table':'cards')),
       decimals=field(fields,'عرض الكسور',input('checkbox'));
-    decimals.checked=true;query.placeholder='رقم السند، الطرف، الخزينة، المرجع…';
+    decimals.checked=true;query.placeholder=flow==='receipt'?'رقم السند، الطفل، الخزينة، المرجع…':'رقم السند، المستفيد، المصروف، المرجع…';
     let page=1,activePreset='month';
     const presetButtons=new Map();
     const usePreset=key=>{
@@ -68,7 +83,7 @@
         .sort((a,b)=>order.value==='high'?b.amount-a.amount||b.no-a.no:order.value==='low'?a.amount-b.amount||a.no-b.no:
           order.value==='old'?a.date.localeCompare(b.date)||a.no-b.no:b.date.localeCompare(a.date)||b.no-a.no);
     }
-    const cols=['رقم السند','التاريخ','الطرف','الخزينة','المبلغ','الحالة','المرجع'];
+    const cols=['رقم السند','التاريخ',partyLabel(flow),'الخزينة','المبلغ','الحالة','المرجع'];
     const rowValues=row=>[row.no,row.date,row.lines.map(line=>line.accountName).filter(Boolean).join('، '),row.boxName,
       amount(row.amount,decimals.checked),state(row),row.reference||row.manual||row.invoiceRef||'—'];
     const actions=row=>{
@@ -193,7 +208,7 @@
       updateSelection();
       visibleCount.textContent='المعروض '+rows.length+' من '+lines.length;
       const table=make('table',null,'vch-grid vch-entry-grid'),head=table.createTHead().insertRow();
-      for(const title of ['تحديد','م','المبلغ','الحساب المقابل','البيان','المندوب','إيصال ورقي','إجراءات']){
+      for(const title of ['تحديد','م','المبلغ',partyLabel(flow),'البيان','المندوب','إيصال ورقي','إجراءات']){
         const th=make('th',title);th.scope='col';head.append(th);
       }
       const body=table.createTBody();
@@ -206,7 +221,7 @@
         const check=input('checkbox');check.checked=checked.has(line);check.setAttribute('aria-label','تحديد السطر '+index);
         check.onchange=()=>{check.checked?checked.add(line):checked.delete(line);draw();};
         row.insertCell().append(check);row.insertCell().textContent=index;
-        const value=input('number',line.cents?line.cents/100:''), party=select([['','اختر الحساب'],...pools.accounts.map(a=>[a.id,a.name])],line.account||''),
+        const value=input('number',line.cents?line.cents/100:''), party=partySelect(flow,pools.accounts,line.account||''),
           memo=input('text',line.note||''),staff=select([['','بدون تعيين'],...staffOptions(line.assignee,line.assigneeName)],line.assignee||''),
           paper=input('text',line.paper||'');
         value.min='0.01';value.max='999999999.99';value.step='0.01';value.inputMode='decimal';memo.maxLength=200;paper.maxLength=30;
@@ -367,12 +382,13 @@
           if(!value || pools.accounts.some(a=>fold(a.name)===fold(value))){feedback.textContent='أدخل اسم حساب جديد غير مكرر.';return;}
           const account={id:'g-'+crypto.randomUUID(),name:value,active:true};
           data.finance.accounts.push(account);pools.accounts.push(account);lines.push({account:account.id,cents:0,note:''});
-          const selector=ctx.host.querySelector('select[name=account]');selector.add(new Option(account.name,account.id));
+          const group=ctx.host.querySelector('select[name=account] [data-general-accounts]');
+          group.append(new Option(account.name,account.id));group.hidden=false;
           api.log('إضافة حساب تعامل',value,'',account,'financeSettings');panel.close();refresh();
         },'vch-action vch-accent'));
       });
     })));
-    if(isReceipt && api.can('subscriptions',false) && api.act('subscriptions','edit'))toolbar.append(button('توزيع الأقدم أولًا',distribute));
+    if(isReceipt && api.can('subscriptions',false) && api.act('subscriptions','edit'))toolbar.append(button('توزيع على أقدم الاشتراكات',distribute));
     toolbar.append(button('بيان تلقائي',()=>guardAction(()=>{
       if(!checked.size){error('حدد السطور المطلوبة أولًا.');return;}
       for(const line of checked)if(line.account && !line.note)line.note=(isReceipt?'قبض من ':'صرف إلى ')+nameOf(line);
@@ -387,5 +403,5 @@
     return {draw};
   }
 
-  window.PalmVoucherWorkspace={search,daily,lineEditor};
+  window.PalmVoucherWorkspace={search,daily,lineEditor,partyLabel,partySelect};
 })();
