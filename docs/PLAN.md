@@ -534,3 +534,7 @@ Walked a new reception account on zuhur on mobile (account deleted afterwards). 
 ## Baseline audit and no-delete guard (2026-12-04)
 - `docs/SCREEN_AUDIT.md`: every screen opened on the live build at 360/390/430/1280, with the gaps against the product baseline.
 - `schema-v27.sql`: `pk_save_branch` refuses any save that drops a child, an event, a voucher or an accounting entry (owner restore excepted). Cancelling stays a status with a reason.
+
+## Baseline gaps 2 and 4 (2026-12-04)
+- Attendance CSV import: a "معاينة قبل الاستيراد" button classifies every row (new, duplicate, id clash, unmapped code) and writes nothing.
+- Quick search: a guardian or emergency phone (4+ digits, Arabic digits accepted) finds the child; needs the contact-view and attendance grants.
