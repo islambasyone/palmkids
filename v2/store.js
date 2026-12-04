@@ -154,7 +154,18 @@
   }
 
   /* ---------- cache ---------- */
-  function readCache() { try { var c = JSON.parse(safe.getItem(cacheKey)); if (c && c.state) cache = c; } catch (e) {} }
+  // A cache written by an older build can miss a container the current code assigns into (versions, dirty, conflicts...).
+  // Always hand the rest of the app a complete shape, whatever the stored copy looks like.
+  var CACHE_MAPS = ["versions", "gversions", "dirty", "gdirty", "conflicts", "gconflicts", "grants", "readonly"];
+  function plain(o) { return o && typeof o === "object" && !Array.isArray(o); }
+  function completeCache(c) {
+    CACHE_MAPS.forEach(function (k) { if (!plain(c[k])) c[k] = {}; });
+    if (!plain(c.state)) c.state = null;
+    else if (!plain(c.state.data)) c.state.data = {};
+    if (!plain(c.ctx)) c.ctx = null;
+    return c;
+  }
+  function readCache() { try { var c = JSON.parse(safe.getItem(cacheKey)); if (plain(c) && c.state) cache = completeCache(c); } catch (e) {} }
   function writeCache() { try { safe.setItem(cacheKey, JSON.stringify(cache)); } catch (e) { /* quota */ } }
 
   /* ---------- pull ---------- */
@@ -543,7 +554,7 @@
       }
     }
     var o2 = document.getElementById("pk-auth"); if (o2) o2.remove();
-    await loadScript("mobile-shell.js?v=0.9.10");
+    await loadScript("mobile-shell.js?v=0.9.11");
     await loadScript("searchable-select.js?v=0.9.0");
     ui();
     var pendingConflicts = Object.keys(cache.conflicts || {}).length + Object.keys(cache.gconflicts || {}).length;

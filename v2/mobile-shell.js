@@ -97,6 +97,8 @@
   }
   let state;
   try {state = Object.assign(initial(), JSON.parse(window.PalmStore.load()) || {});
+  if (!state.data || typeof state.data!=="object" || Array.isArray(state.data)) state.data = {};
+  if (state.registry && (typeof state.registry!=="object" || Array.isArray(state.registry))) state.registry = null;
   for (const id of Object.keys(branches)) if (!state.data[id]) state.data[id] = newBranch(id);
   state.registry ??= structuredClone(sampleRegistry);
   for (const id of Object.keys(branches)) state.registry[id] ??= structuredClone(sampleRegistry[id]);
