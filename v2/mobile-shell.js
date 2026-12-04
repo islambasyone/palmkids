@@ -525,7 +525,7 @@
     }
     const requests=window.PalmOperations?.pendingHandovers?.(api) || [];
     if (can("attendance",false) && can("childCustody",false) && act("attendance","assign") && api.employeeFileId && api.custodyStaff().some(person=>person.id===api.employeeFileId)) {
-      for (const child of current().children) {
+      for (const child of api.children) {
         const pending=child.state==="in" ? storedCustody(child.id).pending : null;
         if (pending?.toId===api.employeeFileId) host.append(action({path:"child/"+encodeURIComponent(child.id)+"/custody",
           title:"استلام "+child.name,meta:"تسليم من "+pending.fromName},"care"));
@@ -539,7 +539,7 @@
         meta:task.date===today?"مهمة إشراف لهذا اليوم":"مهمة إشراف مستحقة · "+task.date},"audit"));
     }
     if (can("attendance") && act("attendance","save")) {
-      const away=current().children.filter(child=>child.group==="resident" && child.state==="leave");
+      const away=api.children.filter(child=>child.group==="resident" && child.state==="leave");
       let group=host;
       if (away.length>1) {
         group=element("details",null,"priority-group");
@@ -562,7 +562,7 @@
     byId("attendanceAction").hidden=!can("attendance") || !act("attendance","save");
     const showRoster=can("attendance");
     byId("presencePanel").hidden=!showRoster;
-    const present=showRoster?current().children.filter(child=>child.state==="in"):[];
+    const present=showRoster?api.children.filter(child=>child.state==="in"):[];
     byId("count").textContent=present.length;
     const roster=byId("rosterContent"); roster.replaceChildren();
     for (const [group,label] of [["day","رعاية نهارية"],["resident","إقامة داخلية"]]) {
@@ -706,7 +706,7 @@
       host.append(group);
     };
     if (query) {
-      const children=can("attendance") ? current().children.filter(child=>
+      const children=can("attendance") ? api.children.filter(child=>
         terms.every(term=>normalize(child.name+" "+child.id).includes(term))) : [];
       append("ملفات الأطفال",children.map(child=>["child/"+encodeURIComponent(child.id),child.name+" · "+child.id.toUpperCase()]));
       const screens=Array.from(availableGroups(query)).flatMap(([,items])=>items);
@@ -794,7 +794,7 @@
     byId("recordsBranch").textContent=branches[state.branch];
     const entries=api.events.filter(e=>Object.hasOwn(kinds,e.kind) || e.kind==="admission")
       .sort((a,b)=>(b.date+b.time).localeCompare(a.date+a.time));
-    const children=new Map(current().children.map(child=>[child.id,child]));
+    const children=new Map(api.children.map(child=>[child.id,child]));
     let day,list;
     for (const e of entries) {
       const child=children.get(e.childId); if (!child) continue;
