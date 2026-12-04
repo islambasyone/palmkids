@@ -202,7 +202,8 @@
   function note(host,msg) {host.append(el('p',msg,'op-empty'));}
   function available(ctx,page) {
     const key={...saveGrant,ledger:'financeReports',reports:'financeReports',dues:'financeReports',config:'financeSettings',print:'voucherPrint'}[page];
-    return can(ctx.api,key) && (page!=='dues' || ctx.api.can('subscriptions',false));
+    if(page==='dues') return financeOpen(ctx.api) && ctx.api.can('accounts/dues',false) && ctx.api.can('subscriptions',false);
+    return can(ctx.api,key);
   }
   function home(ctx) {
     const {host,data}=ctx, directory=panel(host),nav=el('nav',null,'fin-menu');nav.setAttribute('aria-label','الحسابات');
