@@ -299,3 +299,16 @@
 - Verified live: a سند قبض generated through the app downloaded as a 39 KB one-page PDF, page size 595×346,
   and the rendered page shows the same correct RTL layout (header, number, branch, date, employee, box,
   method, party and amount, total, amount in words) filling the slip.
+
+## A sign-in is a read, not a write (2026-12-04)
+
+- Found while testing the backup dialog: every sign-in pushed the branch document back to the server, so each
+  login bumped the version, wrote a `workspace / edit` audit row and made other open sessions show
+  «فيه تحديث» — for bytes that were already stored.
+- Two changes: `store.js` now records what the server already has when it loads (`lastSent`), so a plain
+  sign-in does not schedule a push; and `supabase/schema-v13.sql` makes `pk_save_branch` return the current
+  version without writing when the incoming document equals the stored one, which also covers any other
+  client that sends an unchanged copy.
+- Verified live with a temporary accountant (deleted afterwards): sign-in left the version at 101 unchanged;
+  the RPC returned 101 for an identical document, 102 for a changed one and 103 for the restore, with the
+  probe key absent afterwards.
