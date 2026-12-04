@@ -159,15 +159,27 @@
 
   /* ---------- pull ---------- */
   async function pull() {
-    var ids = ctx.branches.map(function (b) { return b.id; });
-    var d = await sb.from("pk_branch_docs").select("branch_id,doc,version").in("branch_id", ids.length ? ids : ["-"]);
-    if (d.error) throw d.error;
+    // No client reads the stored row: the server sends the composed document for every branch this account may
+    // open, together with its version and whether the account may save it.
+    var vb = await sb.rpc("pk_branch_versions");
+    if (vb.error) throw vb.error;
+    var rows = [];
+    cache.readonly = {};
+    var vs = vb.data || [];
+    for (var vi = 0; vi < vs.length; vi++) {
+      var rr = await sb.rpc("pk_read_branch", { p_branch: vs[vi].branch_id });
+      if (rr.error) throw rr.error;
+      if (rr.data && rr.data.children) {
+        rows.push({ branch_id: vs[vi].branch_id, version: vs[vi].version, doc: rr.data });
+        if (!vs[vi].can_write) cache.readonly[vs[vi].branch_id] = true;
+      }
+    }
     var g = await sb.from("pk_global").select("key,value,version");
     if (g.error) throw g.error;
     var st = cache.state || {};
     st.data = st.data || {};
     var conflicts = [];
-    d.data.forEach(function (r) {
+    rows.forEach(function (r) {
       var baseV = cache.versions[r.branch_id];
       if (cache.dirty[r.branch_id] && baseV === r.version) return; // local edits on top of the same version: keep, will push
       if (cache.dirty[r.branch_id] && baseV !== r.version) {
@@ -179,18 +191,6 @@
       // back and bump its version for everyone else.
       lastSent[r.branch_id] = stable(r.doc);
     });
-    // Branches the account may read but not write come back with no document row: the server sends the
-    // composed version instead, which already carries only the screens that account may open.
-    var missing = ctx.branches.filter(function (b) { return !d.data.some(function (r) { return r.branch_id === b.id; }); });
-    for (var mi = 0; mi < missing.length; mi++) {
-      var mb = missing[mi].id;
-      try {
-        var rb = await sb.rpc("pk_read_branch", { p_branch: mb });
-        if (!rb.error && rb.data && rb.data.children) {
-          st.data[mb] = rb.data; cache.versions[mb] = 0; cache.readonly[mb] = true;
-        }
-      } catch (e) { /* stay empty; the screen will show nothing rather than someone else's data */ }
-    }
     g.data.forEach(function (r) {
       if (cache.gdirty[r.key] && cache.gversions[r.key] === r.version) return;
       if (cache.gdirty[r.key] && cache.gversions[r.key] !== r.version) cache.gconflicts[r.key] = { value: st[r.key], base: cache.gversions[r.key] || 0, at: new Date().toISOString() };
@@ -259,9 +259,9 @@
   async function poll() {
     if (!sb || !ctx || frozen) return;
     try {
-      var d = await sb.from("pk_branch_docs").select("branch_id,version");
+      var d = await sb.rpc("pk_branch_versions");
       if (d.error) return;
-      var newer = d.data.some(function (r) { return (cache.versions[r.branch_id] || 0) < r.version; });
+      var newer = (d.data || []).some(function (r) { return (cache.versions[r.branch_id] || 0) < r.version; });
       if (newer && !Object.keys(cache.dirty).length && !busy) setStatus("update");
     } catch (e) {}
   }
@@ -311,9 +311,10 @@
   async function keepMine(r) {
     try {
       if (r.kind === "branch") {
-        var d = await sb.from("pk_branch_docs").select("version").eq("branch_id", r.key).maybeSingle();
+        var d = await sb.rpc("pk_branch_versions");
         if (d.error) throw d.error;
-        cache.versions[r.key] = d.data ? d.data.version : 0;
+        var vrow = (d.data || []).filter(function (x) { return x.branch_id === r.key; })[0];
+        cache.versions[r.key] = vrow ? vrow.version : 0;
         cache.state = cache.state || {}; cache.state.data = cache.state.data || {};
         cache.state.data[r.key] = r.item.doc; cache.dirty[r.key] = true; delete cache.conflicts[r.key];
       } else {
