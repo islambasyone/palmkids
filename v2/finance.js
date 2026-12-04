@@ -597,6 +597,16 @@
       if(!row.legacy && row.status!=='void' && !window.PalmPeriods?.isClosed(api,row.date) && voucherAction(api,row.flow,reviewAction)){
         const review=tool(row.reviewed===true?'إلغاء المراجعة':'مراجعة','summary',()=>reviewVoucher(ctx,row,review),'fin-tool fin-review',true);
         controls.append(review);
+        if(window.PalmStore.reviewAvailability) {
+          review.disabled=true;
+          const label=review.title;
+          review.title='جارٍ التحقق من إتاحة المراجعة';
+          window.PalmStore.reviewAvailability(api.branchKey,voucherScreen(row.flow),row.id).then(available=>{
+            review.disabled=!available;
+            review.title=available?label:'المراجعة غير متاحة حاليًا';
+            if(!available)review.setAttribute('aria-label',label+' · غير متاحة حاليًا');
+          });
+        }
       }
       if(canCancel(api,row))controls.append(tool('حذف','void',()=>cancelVoucher(ctx,row),'fin-tool fin-delete',true));
       documentButtons(ctx,row,controls);

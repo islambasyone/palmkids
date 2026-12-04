@@ -239,7 +239,9 @@
           employee:event.employee,action:event.event_code==='review'?'مراجعة السند':'إلغاء مراجعة السند',
           label:title,branch:api.branch,document:{type:d.type,id:d.id,number:d.number}}));
         drawHistory();
-      }).catch(()=>{if(ui.node.open)note(ui.status,'تعذّر تحميل مراجعات السند من الخادم.');});
+      }).catch(error=>{
+        if(ui.node.open && error?.code!=='PGRST202')note(ui.status,'تعذّر تحميل مراجعات السند من الخادم.');
+      });
       const advanced=make('details',null,'dt-advanced'),advancedHost=make('div');
       advanced.append(make('summary','الرقابة التفصيلية والتصدير'),advancedHost);
       advanced.addEventListener('toggle',()=>{

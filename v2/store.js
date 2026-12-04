@@ -499,8 +499,19 @@
     if (result.error) throw result.error;
     return result.data || [];
   }
+  var reviewProbe = null;
+  function reviewAvailability(branch, screen, id) {
+    if (!sb || !ctx || offlineMode) return Promise.resolve(false);
+    if (!reviewProbe) {
+      reviewProbe = voucherHistory(branch, screen, id).then(function () { return true; }, function () {
+        reviewProbe = null;
+        return false;
+      });
+    }
+    return reviewProbe;
+  }
   window.PalmStore = { stampOf: stampOf, branches: branchesList, me: me, allows: allows, canAdmin: canAdmin, load: load, save: save, exportJson: exportJson, importJson: importJson, mode: function () { return "cloud"; }, restoreAndSync: function () { return sync(); }, readUnits: readUnits, refreshUnits: refreshUnits,
-    storageUpload: storageUpload, storageSigned: storageSigned, storageRemove: storageRemove, documentFile: documentFile, reviewVoucher: reviewVoucher, voucherHistory: voucherHistory };
+    storageUpload: storageUpload, storageSigned: storageSigned, storageRemove: storageRemove, documentFile: documentFile, reviewVoucher: reviewVoucher, voucherHistory: voucherHistory, reviewAvailability: reviewAvailability };
 
   /* ---------- backup buttons in the existing settings dialog ---------- */
   function ui() {
