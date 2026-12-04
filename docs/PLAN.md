@@ -419,3 +419,13 @@
 - Live check with a temporary branch_manager on zuhur (deleted afterwards): two bookings came back exactly as
   the document holds them, and fidelity is 30 of 30 across the five branches.
 - Still on the document: assessments, care notes, shifts, family, and the accounting modules.
+
+## Every children and events display reads the read model (#22 slice 8, 2026-12-04)
+
+- The day screen, the presence roster, the resident-away list, the child picker and the movement log still read
+  `current().children` directly while the attendance screens already used the read model. They all use
+  `api.children` / `api.events` now, so masking and branch filtering apply everywhere a child is displayed.
+- Left on the document on purpose: the lookups and validations that feed a write (`addChild`, `updateChild`,
+  the movement rules). Those must see the real stored values, not a masked view.
+- Live check on a temporary branch_manager on zuhur (deleted afterwards): اليوم showed 3 حاضرين, سجل الحركة 15
+  صفاً, الحضور 12 ملفاً, no page errors.
