@@ -279,8 +279,18 @@
     if(fraction)words.push(inWords(fraction)+' '+prefs.fraction);
     return words.join(' و')+' فقط لا غير';
   }
-  function documentButtons(ctx,row,container) {
+  function journalButton(ctx,row,container) {
+    if(!row || !window.PalmAccounting?.entryFor)return;
+    let r;try{r=window.PalmAccounting.entryFor(ctx.api,row);}catch(e){r={none:true,reason:'تعذّر قراءة القيد'};}
+    if(r.denied)return;
+    const note=el('p',null,'fin-journal-note');note.setAttribute('role','status');
+    const b=button(r.none?'القيد: لا يوجد':'القيد المحاسبي · نوع '+r.typeCode+' · رقم '+r.number,()=>{if(r.none){note.textContent=r.reason;return;}ctx.api.go('accounting/entries/'+encodeURIComponent(r.id));},'fin-tool');
+    if(r.none)b.setAttribute('aria-disabled','true');
+    container.append(b,note);
+  }
+  function documentButtons(ctx,row,container,opts) {
     const {api}=ctx,tools=window.PalmDocumentTools;
+    if(!(opts&&opts.noJournal))journalButton(ctx,row,container);
     if(!tools || !row || !can(api,saveGrant[row.flow]))return;
     const permission=saveGrant[row.flow];
     const descriptor={voucher:row,type:row.flow,id:String(row.id),number:voucherNo(row),branchKey:api.branchKey,currency:model(ctx.data,api).voucherPrefs.currency,

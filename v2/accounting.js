@@ -292,7 +292,7 @@
     }
     if(['receipt','payment'].includes(e.type)) {
       controls.append(btn('عرض السند الأصلي',()=>api.go('accounts/view/'+e.sourceId)));
-      window.PalmFinance.documentButtons(ctx,ctx.data.cash.find(v=>v.id===e.sourceId),controls);return;
+      window.PalmFinance.documentButtons(ctx,ctx.data.cash.find(v=>v.id===e.sourceId),controls,{noJournal:true});return;
     }
     if(e.type==='subscription'&&api.can('subscriptions',false))controls.append(btn('عرض الاشتراكات',()=>api.go('subscriptions')));
     const docType=e.type,docId=e.sourceId||e.id,permission=e.type==='closing'?'periodManage':journalTypes.includes(e.type)&&allowed(api,g)?g:'financeReports';
@@ -442,6 +442,13 @@
     if(slug==='entries')return param?detailScreen(ctx,param):entriesScreen(ctx);
     return reportScreen(ctx,slug,param);
   }
+  // The journal entry a voucher produced: {id,number,typeCode} / {none:true} (cancelled or not posted) / {denied:true} (no access to the books)
+  function entryFor(api,voucher) {
+    if(!voucher || !allowed(api,'financeReports'))return {denied:true};
+    if(voucher.status==='void')return {none:true,reason:'السند ملغي ولا يُرحَّل له قيد'};
+    const e=books(window.PalmOperations.state(api),api).entries.find(x=>x.sourceId===voucher.id && ['receipt','payment'].includes(x.type));
+    return e?{id:e.id,number:e.number,typeCode:e.typeCode}:{none:true,reason:'لا يوجد قيد مرحّل لهذا السند'};
+  }
   function snapshot(api) {
     if(!allowed(api,'financeReports'))return null;
     const {chart,entries}=books(window.PalmOperations.state(api),api);
@@ -497,5 +504,5 @@
     }
     return {id:row.id,number:row.number};
   }
-  window.PalmAccounting={routes:['accounting'],render,snapshot,dateIssue,revenueAccount,otherCash,closingAccounts,closingPreview,closePeriod,reverseClosing};
+  window.PalmAccounting={routes:['accounting'],render,snapshot,entryFor,dateIssue,revenueAccount,otherCash,closingAccounts,closingPreview,closePeriod,reverseClosing};
 })();

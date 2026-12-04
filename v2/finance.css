@@ -139,3 +139,4 @@
 .fin-voucher .fin-tool-tile,.fin-voucher .fin-found {display:flex;align-items:center;justify-content:center;gap:.45rem;border:1px solid var(--line);border-radius:.55rem;color:var(--navy);background:var(--paper);padding:.5rem;font-weight:700;min-height:2.7rem;}
 .fin-find {display:grid;gap:.25rem;margin-top:.4rem;}
 @media(max-width:23rem){.fin-voucher .header-slim {gap:.13rem;}.fin-voucher .nav-chip,.fin-voucher .fin-doc .fin-tool {width:1.75rem;min-height:1.85rem;padding:.15rem;}.fin-voucher .fin-dates {gap:.28rem;}.fin-voucher .quick-chip {padding-inline:.4rem;}.fin-voucher .fin-total-amount .big-financial-num{font-size:1.4rem;}}
+.fin-journal-note{margin:.2rem 0;font-size:.85rem;color:#7a2e0e}.fin-journal-note:empty{display:none}
