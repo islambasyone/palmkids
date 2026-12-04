@@ -455,3 +455,21 @@
   with no page errors.
 - Open question for the owner: `pk_can_view_money` counts the `reports` screen as money, and «مطلع» has `reports`
   view, so a viewer still receives voucher rows. Not changed pending his answer.
+
+## A save only carries the units the account may write (#22 slice 10, 2026-12-04)
+
+- `pk_save_branch` used to replace the stored document with whatever the client sent. A limited writer (reception,
+  a specialist) can save children and attendance, so it read the whole document, and its save wrote the whole
+  document back: a reception account on zuhur received 18,264 bytes with the chart of accounts, the treasury
+  settings and the branch's three employee records.
+- `supabase/schema-v22.sql` merges the incoming document over the stored one unit by unit, and only where the
+  account has a write action on that unit's screen (`pk_can_write_screen`). Everything else stays as stored, so a
+  client that holds a composed document cannot wipe the units it never received.
+- Audit stays server-owned. Counters (`nextId`, the operations `next`) only move forward, so two devices cannot
+  hand out the same id.
+- Live check as reception on zuhur (account deleted afterwards): a save that renamed a child and sent an empty
+  chart of accounts and empty treasury settings stored the rename, kept all five chart keys and all seven treasury
+  keys, and kept the counters monotonic. The document was then restored byte for byte (version back to 17).
+  اليوم, سجل الحركة and الحضور render for reception with no page errors.
+- Still open: writers read the raw document, so the composed read only protects accounts that cannot save. Serving
+  it to writers is safe now that the save merges, and is the next step.
