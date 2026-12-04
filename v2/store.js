@@ -40,9 +40,6 @@
       document.body.appendChild(chip);
     }
     chip.textContent = LABELS[s] || s;
-    // "saved" is good news, not something to keep on top of the page: it covered the signature line of a voucher.
-    chip.style.display = ""; clearTimeout(chipTimer);
-    if (s === "saved") chipTimer = setTimeout(function () { if (status === "saved") chip.style.display = "none"; }, 2500);
     chip.style.background = (s === "saved" || s === "saving") ? "#fff" : "#fff4e0";
     chip.style.pointerEvents = (s === "saved" || s === "saving" || s === "offlineview") ? "none" : "auto";
     chip.style.display = "";

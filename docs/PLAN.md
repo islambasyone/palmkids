@@ -538,3 +538,8 @@ Walked a new reception account on zuhur on mobile (account deleted afterwards). 
 ## Baseline gaps 2 and 4 (2026-12-04)
 - Attendance CSV import: a "معاينة قبل الاستيراد" button classifies every row (new, duplicate, id clash, unmapped code) and writes nothing.
 - Quick search: a guardian or emergency phone (4+ digits, Arabic digits accepted) finds the child; needs the contact-view and attendance grants.
+
+## View-only accounts and phone search limits (2026-12-04)
+- Found with a viewer account: on operations screens (families, appointments, assessments, rooms, care, supervision...) the save buttons worked on screen and said "saved", while the server ignored the write. Now `api.canWrite` (any write grant on the screen) disables those buttons with a "view only" note; the server was already correct.
+- Phone search: needs `children.sensitive` as well as contact view and attendance (viewer finds nothing by number); it only sees the open branch's children (a reception account on zuhur finds no nakhil number).
+- Checked: reception dashboard (present now, follow-up, today's sessions with rooms, 7-day movement) and a 320px-high viewport (save button reachable, no horizontal scroll). Not covered: dues and room occupancy on the dashboard, long lists with real volume.
