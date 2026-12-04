@@ -277,5 +277,16 @@
     }
     draw();
   }
-  window.PalmContacts={routes:["telegram"],render,renderEntity,forDocument,employeeFields,validPhone};
+  // children whose guardian or emergency numbers contain the typed digits; only for accounts that may view contacts
+  function searchPhones(api,query) {
+    const q=String(digits(query)).replace(/\D/g,"");
+    if (q.length<4 || !can(api,"contactView") || !can(api,"attendance")) return [];
+    const out=[];
+    for (const child of api.children||[]) {
+      const hit=getContacts(api,"child",child).find(c=>phoneKeys.some(k=>String(digits(c[k])).replace(/\D/g,"").includes(q)));
+      if (hit) out.push({child,contact:hit.name||"ولي الأمر"});
+    }
+    return out;
+  }
+  window.PalmContacts={routes:["telegram"],render,renderEntity,forDocument,employeeFields,validPhone,searchPhones};
 })();

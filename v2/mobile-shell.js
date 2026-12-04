@@ -709,10 +709,12 @@
       const children=can("attendance") ? api.children.filter(child=>
         terms.every(term=>normalize(child.name+" "+child.id).includes(term))) : [];
       append("ملفات الأطفال",children.map(child=>["child/"+encodeURIComponent(child.id),child.name+" · "+child.id.toUpperCase()]));
+      const byPhone=(window.PalmContacts?.searchPhones?window.PalmContacts.searchPhones(api,byId("workspaceQuery").value):[]).filter(h=>!children.some(c=>c.id===h.child.id));
+      append("بحث بالهاتف",byPhone.map(h=>["child/"+encodeURIComponent(h.child.id),h.child.name+" · "+h.contact]));
       const screens=Array.from(availableGroups(query)).flatMap(([,items])=>items);
       append("الشاشات",screens);
       if (!host.childElementCount) host.append(element("p","لا توجد نتائج مطابقة.","view-empty"));
-      byId("searchFeedback").textContent=(children.length+screens.length)+" نتيجة";
+      byId("searchFeedback").textContent=(children.length+byPhone.length+screens.length)+" نتيجة";
     } else {
       append("الاختصارات",favorites().filter(route=>can(route)).map(route=>[route,routeLabels.get(route)]));
       append("آخر الشاشات المفتوحة",personalNavigation().recent.filter(route=>can(route)).map(route=>[route,routeLabels.get(route)]));
