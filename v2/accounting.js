@@ -279,9 +279,19 @@
     const {api,host,store}=ctx,e=ctx.entries.find(r=>r.id===id)||store.entries.find(r=>r.id===id);
     if(!e||!entryReadable(ctx,e.type)){host.append(el('p','المستند غير متاح في الفرع أو للصلاحية الحالية.'));return;}
     const paper=section(host,'');paper.classList.add('ac-paper');paper.append(el('h2',documentNames[e.type]+' · نوع '+docType(e.type)+' · رقم '+e.number),el('p',api.branch+' · '+e.date));
-    rowList(paper,[['البيان',e.memo||'—'],['حرره',e.employee||'غير مسجل في الحركة السابقة'],['الحالة',e.status==='void'?'ملغى':'مسجل']]);
+    // header (who, when, where from, which voucher) then details (the lines), like a header table plus a details table
+    const voucher=e.sourceId?(ctx.data.cash||[]).find(v=>v.id===e.sourceId):null,stamp=(voucher&&voucher.stamp)||e.stamp||null,none='غير مسجل (سجل قبل تفعيل البصمة)';
+    const when=stamp&&stamp.at?new Date(stamp.at):null,okWhen=when&&!isNaN(when);
+    const fmtPart=o=>okWhen?new Intl.DateTimeFormat('en-GB',{timeZone:'Africa/Cairo',...o}).format(when):none;
+    const device=stamp&&stamp.device?(()=>{const u=stamp.device,os=/Android/i.test(u)?'Android':/iPhone|iPad|iOS/i.test(u)?'iPhone/iPad':/Windows/i.test(u)?'Windows':/Mac OS/i.test(u)?'Mac':/Linux/i.test(u)?'Linux':'جهاز آخر',b=/Edg\//.test(u)?'Edge':/Chrome\//.test(u)?'Chrome':/Firefox\//.test(u)?'Firefox':/Safari\//.test(u)?'Safari':'';return os+(b?' · '+b:'');})():none;
+    const header=[['رقم القيد',String(e.number)],['كود النوع',String(e.typeCode||docType(e.type)||'')],['نوع المستند',documentNames[e.type]||e.type],['تاريخ القيد',e.date],
+      ['تاريخ التسجيل',okWhen?fmtPart({year:'numeric',month:'2-digit',day:'2-digit'}):none],['وقت التسجيل',okWhen?fmtPart({hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false}):none],
+      ['حرره',e.employee||(voucher&&voucher.actor)||'غير مسجل'],['الجهاز',device],['عنوان IP',(stamp&&stamp.ip)||none],
+      ['رقم السند الأصلي',voucher?'نوع '+(voucher.flow==='receipt'?32:33)+' · رقم '+voucher.no:'—'],['الفرع',api.branch],['البيان',e.memo||'—'],['الحالة',e.status==='void'?'ملغى':'مسجل'],['عدد السطور',String(e.lines.length)]];
+    if(e.voidReason)header.push(['سبب الإلغاء',e.voidReason]);
+    table(paper,['البند','القيمة'],header,'رأس القيد (Header)');
     const lineName=l=>l.accountName?l.accountCode+' · '+l.accountName:nameOf(ctx,l.account);
-    table(paper,['الحساب','مدين','دائن','البيان'],e.lines.map(l=>[lineName(l),fmt(l.debit),fmt(l.credit),l.memo||'—']),'تفاصيل القيد');
+    table(paper,['م','الحساب','مدين','دائن','البيان'],e.lines.map((l,i)=>[String(i+1),lineName(l),fmt(l.debit),fmt(l.credit),l.memo||'—']),'تفاصيل القيد (Details)');
     const [dr,cr]=sums(e.lines);rowList(paper,[['إجمالي المدين',fmt(dr)],['إجمالي الدائن',fmt(cr)]]);
     if(e.voidReason)paper.append(el('p','سبب الإلغاء · '+e.voidReason));
     const controls=section(host,'إجراءات المستند'),g=e.type==='opening'?'openingPost':'journalPost';
