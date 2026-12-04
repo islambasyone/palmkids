@@ -473,3 +473,20 @@
   اليوم, سجل الحركة and الحضور render for reception with no page errors.
 - Still open: writers read the raw document, so the composed read only protects accounts that cannot save. Serving
   it to writers is safe now that the save merges, and is the next step.
+
+## Every account reads its branch through the composed read (#22 slice 11, 2026-12-04)
+
+- `doc_sel` let any account with a write action read the stored row, so reception still received the payroll, the
+  chart of accounts and the treasury settings. `supabase/schema-v23.sql` adds `pk_branch_versions()` (version and
+  `can_write` per readable branch) and limits the raw row to the owner, as a break-glass path.
+- The client asks `pk_branch_versions` and then `pk_read_branch` for every branch, in `pull()`, in `poll()` and when
+  keeping local edits on a conflict (5d36881, fixed in 3e3ece8 after a first deploy where `pull()` still returned
+  the old rows shape and the app fell back to an empty state).
+- Live check with three temporary accounts on zuhur, all deleted afterwards: reception 11,968 bytes with no chart,
+  no treasury and no employee rows, manager 18,105 bytes with all of them, viewer 11,738 bytes and `can_write`
+  false. Today, the movement log and attendance render for all three with no page errors.
+- A writer's save now goes through the composed document: reception renamed a child and sent an empty chart and
+  empty treasury settings, the rename was stored, all five chart keys and all seven treasury keys survived, and a
+  forged audit row was ignored. Zuhur was then restored byte for byte (version back to 17).
+- The owner's composed document is 20,074 bytes with the chart, the treasury and the team intact, checked through
+  the function with his id since his account has no password in the sandbox.
